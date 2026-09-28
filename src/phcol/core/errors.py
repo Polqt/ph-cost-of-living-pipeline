@@ -1,0 +1,29 @@
+from typing import ClassVar
+
+
+class PipelineError(Exception):
+    error_class: ClassVar[str] = "internal_error"
+
+
+class InvalidRequest(PipelineError):
+    error_class = "invalid_request"
+
+
+class SourceRejected(PipelineError):
+    """The source answered with a non-success status; not retried."""
+
+    error_class = "source_rejected"
+
+
+class ContractViolation(PipelineError):
+    """Source payload broke the documented contract (docs/data/sources/psa.md)."""
+
+    error_class = "contract_violation"
+
+    def __init__(self, rule: str, detail: str) -> None:
+        super().__init__(f"[{rule}] {detail}")
+        self.rule = rule
+
+
+class LandingError(PipelineError):
+    error_class = "landing_failed"

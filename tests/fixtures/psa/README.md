@@ -19,5 +19,6 @@ Base URL: `https://openstat.psa.gov.ph/PXWeb/api/v1/en/DB/2M/PI/CPI/2018NEW/`
 | `0012M4ACP22_data_sample.px` | `POST` with `…data_sample_px.request.json` | Same selection in PX format; carries `LAST-UPDATED`, `NEXT-UPDATE`, `UPDATE-FREQUENCY`, `NOTEX` |
 | `0012M4ACP22_jsonstat2_broken.json` | Same selection, `format: json-stat2`, but Year codes sent as `"2025","2026"` | HTTP 200 with a zero-size Year dimension and a single bogus value. Shows the silent-failure mode. (With valid codes json-stat2 still returned one value; json-stat2 is unusable on this server.) |
 | `0012M4ACP22_invalid_value_code.json` | `POST` with `…invalid_value_code.request.json` (Geolocation `"999"`) | HTTP 200 with `"data": []`. Invalid selections are **not** rejected |
+| `2018NEW_listing.json` | `GET DB/2M/PI/CPI/2018NEW` (captured 2026-09-28, M1B) | Folder listing: table ids, titles, `updated` stamps (`0012M4ACP22` → `2026-09-04T09:26:28`). No BOM. Served by the fake PXWeb in tests |
 | `0012M4ACP23_metadata.json` | `GET 2018NEW/0012M4ACP23.px` | Published YoY inflation table. Same dimensions, but **Year codes start at 2019**, so code `"7"` means a different year than in ACP22 |
 | `0012M4ACP23_data_sample.json` | `POST` with `…ACP23_data_sample.request.json` | National all-items YoY 2025–2026 |

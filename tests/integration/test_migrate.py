@@ -1,7 +1,11 @@
+from pathlib import Path
+
 import psycopg
 import pytest
 
 from phcol.cli import main
+
+SQL_DIR = Path(__file__).parents[2] / "src" / "phcol" / "db" / "sql"
 
 
 def applied_versions(url: str) -> list[str]:
@@ -18,7 +22,9 @@ def test_migrate_applies_schema_to_empty_database(
 
     assert main(["migrate"]) == 0
 
-    assert applied_versions(test_db_url) == ["001_raw_schema"]
+    shipped = sorted(p.stem for p in SQL_DIR.glob("*.sql"))
+    assert shipped[0] == "001_raw_schema"
+    assert applied_versions(test_db_url) == shipped
 
 
 @pytest.mark.integration

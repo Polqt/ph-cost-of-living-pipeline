@@ -1,5 +1,3 @@
-"""Apply numbered SQL files in `phcol/db/sql/`, each once, tracked in raw.schema_migration."""
-
 import logging
 from importlib.resources import files
 

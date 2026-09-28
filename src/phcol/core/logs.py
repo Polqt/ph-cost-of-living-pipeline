@@ -1,5 +1,3 @@
-"""Structured JSON logging to stdout. The log message is the event name; details go in `extra`."""
-
 import json
 import logging
 import sys
@@ -47,3 +45,4 @@ def configure_logging(level: int = logging.INFO) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=level, handlers=[handler], force=True)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # we log request_sent ourselves

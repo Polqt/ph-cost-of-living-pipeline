@@ -5,20 +5,28 @@ without adding print statements.
 
 ## Run metadata (persisted)
 
-Each ingestion run writes one row, in the same transaction as its data (see [idempotency](../pipelines/idempotency.md#transactions)).
-Failed runs record their failure in a separate write after rollback.
+Each ingestion run is one row in `raw.ingestion_run` (migration `002`). Lifecycle (M1B spec,
+"Transaction boundaries"):
 
-| Field | |
+- **T0**: inserted as `running` in its own autocommit *before* any network call, so a crashed or
+  killed run stays visible (a `running` row that never finishes = outcome unknown, rerun).
+- **T1**: set to `succeeded` with its counts **in the same transaction as its data**. The load
+  refuses to commit unless exactly one `running` row was marked.
+- **T2**: set to `failed` with `error_class`/`error_message` on a separate connection after rollback.
+
+| Column | |
 |---|---|
 | `run_id` | UUID, generated once per run |
-| `pipeline`, `source`, `dataset` | Identity |
-| `requested_start`, `requested_end` | Parameters |
-| `started_at`, `finished_at`, `duration` | UTC |
-| `status` | `succeeded` / `failed` |
-| `records_received`, `records_loaded`, `records_quarantined`, `records_unchanged` | Counts. Received should equal loaded + quarantined + unchanged |
-| `watermark_after` | Latest period now in `raw` |
-| `payload_uri`, `payload_sha256` | Link to evidence |
+| `dataset`, `mode` (`ingest`/`replay`), `replay_of_run_id` | Identity (source is implied by dataset) |
+| `requested_start`, `requested_end`, `resolved_years` | Parameters and whole-year expansion |
+| `started_at`, `finished_at` | UTC; duration = difference (also logged as `run_finished.duration_s`) |
+| `status` | `running` / `succeeded` / `failed` |
+| `requests_made`, `cells_received`, `versions_inserted`, `versions_superseded`, `observations_unchanged`, `cells_quarantined` | Counts. Received = inserted + superseded-and-replaced + unchanged + quarantined |
+| `source_table_updated` | Source table's `updated` stamp at extraction (release correlation) |
+| `landing_uri` | Link to the landed run folder (evidence) |
 | `error_class`, `error_message` | On failure (see [ingestion](../pipelines/ingestion.md#error-classification)) |
+
+The latest loaded period (watermark) is derived from `raw` when needed, not stored per run.
 
 This table is the basis for freshness checks and future dashboards and alerts.
 
