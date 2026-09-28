@@ -46,6 +46,20 @@ This is a responsibility split, not a class hierarchy. Plain functions are fine.
 | Application bug | Exceptions in our code | No retry. Fail with the traceback |
 
 `500` is ambiguous. Retry it a small number of times.
+
+As implemented for PSA (`phcol.psa.client`), each request gets at most **4 attempts**:
+
+- **Transient** (timeouts, connect/read/reset errors, 429, 500/502/503/504):
+  - Backoff with full jitter: a random wait of 0 to min(30 s, 2^(attempt−1) s).
+  - A `Retry-After` header given in seconds replaces the backoff and is capped at 60 s.
+  - Each retry logs `request_retry` at WARNING with the attempt and cause.
+  - Pacing still keeps at least 1 s between attempts.
+- **Error classes on failure:**
+  - Exhausted retries → `source_unavailable`.
+  - `cf-mitigated: challenge` on any status, or a 403 with an HTML body → `source_blocked`.
+  - Any other non-200, including PXWeb's 404 → `source_rejected`.
+  - Each failed request logs `request_failed` with its attempt count.
+
 A `200` with an HTML error page is a validation failure, not a success.
 
 **Status codes lie. Validate the body.** Observed on PSA PXWeb (see [psa.md](../data/sources/psa.md#identity-hazards-all-observed)):

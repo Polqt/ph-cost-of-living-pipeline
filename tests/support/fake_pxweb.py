@@ -34,6 +34,7 @@ class FakePxWeb:
         self.metadata = (FIXTURES / "0012M4ACP22_metadata.json").read_bytes()
         self.values: dict[Key, str] = {}
         self.data_override: bytes | None = None  # served verbatim for every data POST
+        self.data_faults: list[httpx.Response | Exception] = []  # served first, one per data POST
         self.requests: list[httpx.Request] = []
         self._columns = json.loads(
             (FIXTURES / "0012M4ACP22_data_sample.json").read_bytes().decode("utf-8-sig")
@@ -50,6 +51,11 @@ class FakePxWeb:
         if request.method == "GET" and path == TABLE_PATH:
             return httpx.Response(200, content=self.metadata, headers=_json_headers())
         if request.method == "POST" and path == TABLE_PATH:
+            if self.data_faults:
+                fault = self.data_faults.pop(0)
+                if isinstance(fault, Exception):
+                    raise fault
+                return fault
             body = (
                 self.data_override
                 if self.data_override is not None

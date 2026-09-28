@@ -9,10 +9,22 @@ class InvalidRequest(PipelineError):
     error_class = "invalid_request"
 
 
+class SourceUnavailable(PipelineError):
+    """Transient failures (timeout, reset, 429, 5xx) persisted past the retry budget."""
+
+    error_class = "source_unavailable"
+
+
 class SourceRejected(PipelineError):
-    """The source answered with a non-success status; not retried."""
+    """The source refused the request (4xx or another non-retryable status); not retried."""
 
     error_class = "source_rejected"
+
+
+class SourceBlocked(PipelineError):
+    """A bot challenge (Cloudflare) answered instead of the source; not retried."""
+
+    error_class = "source_blocked"
 
 
 class ContractViolation(PipelineError):
