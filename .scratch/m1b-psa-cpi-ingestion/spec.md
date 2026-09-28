@@ -269,7 +269,7 @@ For each business key in the snapshot (temp table `s`) versus the current versio
 | Regression | `c` available, `s` not_available | **quarantine** (rule `value_disappeared`); `c` untouched |
 | Changed (A→B, `..`→value) | otherwise | set `c.superseded_by_run_id = run`, then insert a new version |
 
-- Statement order within T1: quarantine regressions → supersede changed → insert new/changed → bump `last_seen` on unchanged. Superseding before inserting keeps the partial unique index satisfied.
+- Statement order within T1: quarantine regressions → supersede changed → bump `last_seen` on unchanged → insert new/changed. Superseding before inserting keeps the partial unique index satisfied; bumping before inserting keeps new rows out of the unchanged count (corrected during ticket 04).
 - A→B→A therefore yields versions A (superseded by run2), B (superseded by run3), and A (current, first_seen run3).
 - Keys in the database but **absent from the snapshot** are untouched. The snapshot only covers the requested years, and in-scope label disappearance is already a contract failure.
 - `..`→value (a late publication) is recorded as an ordinary new version. Downstream (dbt, M2) can classify transitions as publication vs revision from `value_status`.

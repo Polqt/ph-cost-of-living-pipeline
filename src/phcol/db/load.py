@@ -42,11 +42,6 @@ class LoadCounts:
     cells_quarantined: int
 
 
-class UnsupportedRevision(PipelineError):
-    # Temporary guard until ticket 04 implements supersede: never silently ignore a change.
-    error_class = "unsupported_revision"
-
-
 def start_run(
     database_url: str,
     run_id: UUID,
@@ -133,13 +128,14 @@ def load_snapshot(
                     )
                 )
 
-        changed = conn.execute(
-            f"SELECT count(*) FROM snapshot s JOIN raw.psa_cpi_observation_version v"  # noqa: S608 - constant SQL fragments; values are bound
-            f" ON {KEY_MATCH} AND {CURRENT} WHERE NOT ({SAME_VALUE})"
-        ).fetchone()
-        if changed and changed[0]:
-            raise UnsupportedRevision(f"{changed[0]} observations changed value")
-
+        # Revision algorithm (docs/pipelines/idempotency.md): compare with the CURRENT version only.
+        # Supersede before insert so the one-current-version index is never violated.
+        # Bump unchanged BEFORE insert, or freshly inserted rows would count as unchanged.
+        superseded = conn.execute(
+            f"UPDATE raw.psa_cpi_observation_version v SET superseded_by_run_id = %s"  # noqa: S608 - constant SQL fragments; values are bound
+            f" FROM snapshot s WHERE {KEY_MATCH} AND {CURRENT} AND NOT ({SAME_VALUE})",
+            (run_id,),
+        ).rowcount
         unchanged = conn.execute(
             f"UPDATE raw.psa_cpi_observation_version v SET last_seen_run_id = %s"  # noqa: S608 - constant SQL fragments; values are bound
             f" FROM snapshot s WHERE {KEY_MATCH} AND {CURRENT} AND {SAME_VALUE}",
@@ -155,7 +151,7 @@ def load_snapshot(
             {"run": run_id},
         ).rowcount
 
-        counts = LoadCounts(len(observations), inserted, 0, unchanged, 0)
+        counts = LoadCounts(len(observations), inserted, superseded, unchanged, 0)
         marked = conn.execute(
             "UPDATE raw.ingestion_run SET status = 'succeeded', finished_at = now(),"
             " landing_uri = %s, source_table_updated = %s, resolved_years = %s,"
