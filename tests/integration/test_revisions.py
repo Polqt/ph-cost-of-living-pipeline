@@ -84,6 +84,44 @@ def test_late_publication_replaces_not_available(migrated_db: str, tmp_path: Pat
     assert published["value"] == Decimal(A) and published["superseded_by_run_id"] is None
 
 
+def test_available_value_disappearing_is_quarantined_and_kept_current(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    fake = FakePxWeb()
+    first = run_ingest(fake, migrated_db, tmp_path)
+    fake.values[KEY] = ".."
+
+    second = run_ingest(fake, migrated_db, tmp_path)
+
+    assert len(versions(migrated_db)) == 1
+    assert versions(migrated_db)[0]["value"] == Decimal(A)
+    assert (
+        scalar(
+            migrated_db,
+            "SELECT rule FROM raw.quarantine WHERE run_id = %s AND geography_name = 'PHILIPPINES'"
+            " AND commodity_code = '0' AND ref_year = 2026 AND ref_period = 'Jan'",
+            (second.run_id,),
+        )
+        == "value_disappeared"
+    )
+    assert (
+        scalar(
+            migrated_db,
+            "SELECT last_seen_run_id FROM raw.psa_cpi_observation_version"
+            " WHERE geography_name = 'PHILIPPINES' AND commodity_code = '0'"
+            " AND ref_year = 2026 AND ref_period = 'Jan'",
+        )
+        == first.run_id
+    )
+    assert scalar(
+        migrated_db,
+        "SELECT raw_record->'values' FROM raw.quarantine WHERE run_id = %s"
+        " AND rule = 'value_disappeared' AND geography_name = 'PHILIPPINES'"
+        " AND commodity_code = '0' AND ref_year = 2026 AND ref_period = 'Jan'",
+        (second.run_id,),
+    ) == [".."]
+
+
 def test_padding_only_change_is_not_a_revision(migrated_db: str, tmp_path: Path) -> None:
     fake = FakePxWeb()
     run_ingest(fake, migrated_db, tmp_path)
@@ -109,6 +147,47 @@ def test_database_rejects_a_second_current_version(migrated_db: str, tmp_path: P
             " commodity_name, gen_random_uuid(), last_seen_run_id"
             " FROM raw.psa_cpi_observation_version LIMIT 1"
         )
+
+
+def test_database_failure_mid_load_rolls_back_and_rerun_recovers(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    fake = FakePxWeb()
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute(
+            "CREATE FUNCTION raw.fail_observation_insert() RETURNS trigger LANGUAGE plpgsql"
+            " AS $$ BEGIN RAISE EXCEPTION 'injected load failure'; END $$"
+        )
+        conn.execute(
+            "CREATE TRIGGER fail_observation_insert BEFORE INSERT ON "
+            "raw.psa_cpi_observation_version"
+            " FOR EACH ROW EXECUTE FUNCTION raw.fail_observation_insert()"
+        )
+    with pytest.raises(psycopg.Error, match="injected load failure"):
+        run_ingest(fake, migrated_db, tmp_path)
+    assert scalar(migrated_db, "SELECT status FROM raw.ingestion_run") == "failed"
+    assert scalar(migrated_db, "SELECT error_class FROM raw.ingestion_run") == "database_failed"
+    for table in ("psa_cpi_observation_version", "source_payload", "quarantine"):
+        assert scalar(migrated_db, f"SELECT count(*) FROM raw.{table}") == 0
+    with psycopg.connect(migrated_db) as conn:
+        conn.execute("DROP TRIGGER fail_observation_insert ON raw.psa_cpi_observation_version")
+        conn.execute("DROP FUNCTION raw.fail_observation_insert()")
+
+    rerun = run_ingest(fake, migrated_db, tmp_path)
+    assert (
+        scalar(
+            migrated_db,
+            "SELECT count(*) FROM raw.psa_cpi_observation_version "
+            "WHERE superseded_by_run_id IS NULL",
+        )
+        == SCOPE_2026
+    )
+    assert (
+        scalar(
+            migrated_db, "SELECT status FROM raw.ingestion_run WHERE run_id = %s", (rerun.run_id,)
+        )
+        == "succeeded"
+    )
 
 
 def test_concurrent_runs_are_serialized_by_the_dataset_lock(

@@ -56,3 +56,26 @@ def test_rerun_with_unchanged_source_creates_no_new_versions(
         scalar(migrated_db, "SELECT count(*) FROM raw.ingestion_run WHERE status = 'succeeded'")
         == 2
     )
+
+
+def test_overlapping_month_ranges_expand_to_same_years_without_duplicates(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    fake = FakePxWeb()
+    run_ingest(fake, migrated_db, tmp_path, start="2026-01", end="2026-03")
+    second = run_ingest(fake, migrated_db, tmp_path, start="2026-02", end="2027-01")
+
+    assert scalar(migrated_db, "SELECT count(*) FROM raw.psa_cpi_observation_version") == SCOPE_2026
+    assert scalar(
+        migrated_db,
+        "SELECT resolved_years FROM raw.ingestion_run WHERE run_id = %s",
+        (second.run_id,),
+    ) == [2026]
+    assert (
+        scalar(
+            migrated_db,
+            "SELECT observations_unchanged FROM raw.ingestion_run WHERE run_id = %s",
+            (second.run_id,),
+        )
+        == SCOPE_2026
+    )

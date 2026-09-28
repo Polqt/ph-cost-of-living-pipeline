@@ -1,6 +1,7 @@
 import functools
 import itertools
 import json
+import logging
 import re
 from dataclasses import dataclass
 from decimal import Decimal
@@ -254,13 +255,29 @@ class Observation:
     commodity_label_raw: str
     commodity_name: str
     source_table_id: str = SOURCE_TABLE_ID
+    file_name: str = ""
+    raw_record: dict[str, Any] | None = None
 
     @property
     def value_status(self) -> str:
         return "not_available" if self.value is None else "available"
 
 
-def parse_part(payload: bytes, plan: QueryPlan, table: ResolvedTable) -> list[Observation]:
+@dataclass(frozen=True)
+class QuarantinedCell:
+    rule: str
+    reason: str
+    record: dict[str, Any]
+    cell: Cell | None
+
+
+def parse_part(
+    payload: bytes,
+    plan: QueryPlan,
+    table: ResolvedTable,
+    quarantined: list[QuarantinedCell] | None = None,
+    file_name: str = "",
+) -> list[Observation]:
     """Validate one data response against its plan and normalize every cell."""
     doc = decode_json(payload, "data response")
     try:
@@ -279,6 +296,7 @@ def parse_part(payload: bytes, plan: QueryPlan, table: ResolvedTable) -> list[Ob
         raise ContractViolation("row_count", f"expected {len(plan.cells)} cells, got {len(rows)}")
 
     observations = []
+    seen: set[Cell] = set()
     for key, values in rows:
         try:
             geo_code, commodity_pos, year_pos, period_pos = key
@@ -296,16 +314,50 @@ def parse_part(payload: bytes, plan: QueryPlan, table: ResolvedTable) -> list[Ob
             raise ContractViolation("data_key", f"cannot decode row {key!r}: {e}") from None
         if cell not in plan.cells:
             raise ContractViolation("data_key", f"row {cell} was not requested")
+        if cell in seen:
+            raise ContractViolation("data_key", "duplicate cells in response")
+        seen.add(cell)
         if raw_value == NOT_AVAILABLE:
             value = None
-        elif NUMERIC.fullmatch(raw_value):
+        elif isinstance(raw_value, str) and NUMERIC.fullmatch(raw_value):
             value = Decimal(raw_value)
+            if value <= 0:
+                if quarantined is None:
+                    raise ContractViolation("non_positive_value", f"{cell}: {raw_value!r}")
+                quarantined.append(
+                    QuarantinedCell(
+                        "non_positive_value",
+                        f"CPI must be > 0, got {raw_value!r}",
+                        {"key": key, "values": values},
+                        cell,
+                    )
+                )
+                continue
         else:
-            raise ContractViolation("value", f"{cell}: non-numeric value {raw_value!r}")
-        observations.append(Observation(cell, value, raw_value, geo_label, commodity_label, name))
+            if quarantined is None:
+                raise ContractViolation("invalid_value", f"{cell}: non-numeric value {raw_value!r}")
+            quarantined.append(
+                QuarantinedCell(
+                    "invalid_value",
+                    f"non-numeric value {raw_value!r}",
+                    {"key": key, "values": values},
+                    cell,
+                )
+            )
+            continue
+        observations.append(
+            Observation(
+                cell,
+                value,
+                raw_value,
+                geo_label,
+                commodity_label,
+                name,
+                file_name=file_name,
+                raw_record={"key": key, "values": values},
+            )
+        )
 
-    if len({o.cell for o in observations}) != len(observations):
-        raise ContractViolation("data_key", "duplicate cells in response")
     return observations
 
 
@@ -319,8 +371,29 @@ def table_updated(listing: bytes) -> str:
 
 def years_in_scope(available: list[str], start: str | None, end: str | None) -> list[str]:
     """Whole years (PXWeb selects Year x Period) within [start, end] and >= FIRST_YEAR."""
+    validate_range(start, end)
     first = int(start[:4]) if start else FIRST_YEAR
     if first < FIRST_YEAR:
-        raise InvalidRequest(f"start {start} is before the dataset scope ({FIRST_YEAR} onward)")
-    last = int(end[:4]) if end else None
-    return [y for y in available if int(y) >= first and (last is None or int(y) <= last)]
+        raise InvalidRequest(
+            f"start {start} is before the dataset scope ({FIRST_YEAR} onward); "
+            "earlier history is in the PSA backcast tables"
+        )
+    latest = max(map(int, available))
+    last = int(end[:4]) if end else latest
+    if last > latest:
+        logging.getLogger(__name__).info(
+            "range_clamped", extra={"requested_end": end, "latest_year": latest}
+        )
+        last = latest
+    years = [y for y in available if int(y) >= first and int(y) <= last]
+    if not years:
+        raise InvalidRequest(f"requested range contains no available years (latest: {latest})")
+    return years
+
+
+def validate_range(start: str | None, end: str | None) -> None:
+    for name, value in (("start", start), ("end", end)):
+        if value is not None and (not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", value)):
+            raise InvalidRequest(f"{name} must be a valid YYYY-MM date, got {value!r}")
+    if start and end and start > end:
+        raise InvalidRequest(f"start {start} is after end {end}")

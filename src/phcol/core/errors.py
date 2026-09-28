@@ -39,3 +39,7 @@ class ContractViolation(PipelineError):
 
 class LandingError(PipelineError):
     error_class = "landing_failed"
+
+
+class QuarantineThresholdExceeded(PipelineError):
+    error_class = "quarantine_threshold"

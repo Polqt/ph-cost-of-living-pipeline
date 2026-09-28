@@ -3,9 +3,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from phcol.core.errors import PipelineError
+from psycopg.types.json import Jsonb
+
+from phcol.core.errors import PipelineError, QuarantineThresholdExceeded
 from phcol.db.connection import connect
-from phcol.psa.cpi import Observation
+from phcol.psa.cpi import Cell, Observation
 
 KEY = ("source_table_id", "geography_name", "commodity_code", "ref_year", "ref_period")
 KEY_MATCH = " AND ".join(f"v.{k} = s.{k}" for k in KEY)
@@ -20,6 +22,7 @@ SNAPSHOT_COLUMNS = (
     "commodity_label_raw",
     "commodity_name",
 )
+QUARANTINE_LIMIT = 0.01
 
 
 @dataclass(frozen=True)
@@ -48,13 +51,16 @@ def start_run(
     dataset: str,
     requested_start: str | None,
     requested_end: str | None,
+    *,
+    mode: str = "ingest",
+    replay_of_run_id: UUID | None = None,
 ) -> None:
     with connect(database_url, autocommit=True) as conn:
         conn.execute(
             "INSERT INTO raw.ingestion_run"
-            " (run_id, dataset, mode, requested_start, requested_end, status)"
-            " VALUES (%s, %s, 'ingest', %s, %s, 'running')",
-            (run_id, dataset, requested_start, requested_end),
+            " (run_id, dataset, mode, replay_of_run_id, requested_start, requested_end, status)"
+            " VALUES (%s, %s, %s, %s, %s, %s, 'running')",
+            (run_id, dataset, mode, replay_of_run_id, requested_start, requested_end),
         )
 
 
@@ -75,6 +81,8 @@ def load_snapshot(
     landing_uri: str,
     payloads: Sequence[PayloadRow],
     observations: Sequence[Observation],
+    quarantined: Sequence[tuple[str, str, str, dict[str, object], Cell | None]],
+    cells_received: int,
     source_table_updated: str,
     resolved_years: Sequence[int],
     requests_made: int,
@@ -104,11 +112,13 @@ def load_snapshot(
             "CREATE TEMP TABLE snapshot ("
             " source_table_id text, geography_name text, commodity_code text, ref_year smallint,"
             " ref_period text, value numeric, value_status text, raw_value text,"
-            " geography_label_raw text, commodity_label_raw text, commodity_name text"
+            " geography_label_raw text, commodity_label_raw text, commodity_name text,"
+            " file_name text, raw_record jsonb"
             ") ON COMMIT DROP"
         )
         with conn.cursor().copy(
-            f"COPY snapshot ({', '.join(SNAPSHOT_COLUMNS)}) FROM STDIN"
+            f"COPY snapshot ({', '.join((*SNAPSHOT_COLUMNS, 'file_name', 'raw_record'))}) "
+            "FROM STDIN"
         ) as copy:
             for o in observations:
                 c = o.cell
@@ -125,8 +135,69 @@ def load_snapshot(
                         o.geography_label_raw,
                         o.commodity_label_raw,
                         o.commodity_name,
+                        o.file_name,
+                        Jsonb(o.raw_record or {}),
                     )
                 )
+
+        disappeared = conn.execute(
+            "INSERT INTO raw.quarantine (run_id, file_name, rule, reason, source_table_id,"
+            " geography_name, commodity_code, ref_year, ref_period, raw_record)"
+            " SELECT %s, s.file_name, 'value_disappeared', 'available value became not_available',"
+            " s.source_table_id, s.geography_name, s.commodity_code, s.ref_year, s.ref_period,"
+            " s.raw_record FROM snapshot s"
+            " JOIN raw.psa_cpi_observation_version v ON"
+            " v.source_table_id = s.source_table_id"
+            " AND v.geography_name = s.geography_name"
+            " AND v.commodity_code = s.commodity_code"
+            " AND v.ref_year = s.ref_year AND v.ref_period = s.ref_period"
+            " WHERE v.superseded_by_run_id IS NULL AND v.value_status = 'available'"
+            " AND s.value_status = 'not_available' RETURNING quarantine_id",
+            (run_id,),
+        ).rowcount
+        conn.execute(
+            "DELETE FROM snapshot s USING raw.psa_cpi_observation_version v"
+            " WHERE v.source_table_id = s.source_table_id"
+            " AND v.geography_name = s.geography_name"
+            " AND v.commodity_code = s.commodity_code"
+            " AND v.ref_year = s.ref_year AND v.ref_period = s.ref_period"
+            " AND v.superseded_by_run_id IS NULL"
+            " AND v.value_status = 'available' AND s.value_status = 'not_available'"
+        )
+        for file_name, rule, reason, record, cell in quarantined:
+            conn.execute(
+                "INSERT INTO raw.quarantine (run_id, file_name, rule, reason, source_table_id,"
+                " geography_name, commodity_code, ref_year, ref_period, raw_record)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    run_id,
+                    file_name,
+                    rule,
+                    reason,
+                    "0012M4ACP22" if cell else None,
+                    cell.geography_name if cell else None,
+                    cell.commodity_code if cell else None,
+                    cell.ref_year if cell else None,
+                    cell.ref_period if cell else None,
+                    Jsonb(record),
+                ),
+            )
+        total_quarantined = disappeared + len(quarantined)
+        if cells_received and total_quarantined / cells_received > QUARANTINE_LIMIT:
+            rule_counts = conn.execute(
+                "SELECT rule, count(*) FROM raw.quarantine WHERE run_id = %s "
+                "GROUP BY rule ORDER BY rule",
+                (run_id,),
+            ).fetchall()
+            sample = conn.execute(
+                "SELECT geography_name, commodity_code, ref_year, ref_period FROM raw.quarantine"
+                " WHERE run_id = %s ORDER BY quarantine_id LIMIT 5",
+                (run_id,),
+            ).fetchall()
+            raise QuarantineThresholdExceeded(
+                f"{total_quarantined}/{cells_received} cells quarantined (>1%); "
+                f"rules={rule_counts}, sample={sample}"
+            )
 
         # Revision algorithm (docs/pipelines/idempotency.md): compare with the CURRENT version only.
         # Supersede before insert so the one-current-version index is never violated.
@@ -151,7 +222,7 @@ def load_snapshot(
             {"run": run_id},
         ).rowcount
 
-        counts = LoadCounts(len(observations), inserted, superseded, unchanged, 0)
+        counts = LoadCounts(cells_received, inserted, superseded, unchanged, total_quarantined)
         marked = conn.execute(
             "UPDATE raw.ingestion_run SET status = 'succeeded', finished_at = now(),"
             " landing_uri = %s, source_table_updated = %s, resolved_years = %s,"
@@ -175,3 +246,12 @@ def load_snapshot(
             # Never commit data without its run being marked succeeded (rolls back T1).
             raise PipelineError(f"run {run_id} is not 'running'; refusing to commit its load")
     return counts
+
+
+def set_replay_source(database_url: str, run_id: UUID, source_run_id: UUID) -> None:
+    with connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE raw.ingestion_run SET replay_of_run_id = %s "
+            "WHERE run_id = %s AND mode = 'replay'",
+            (source_run_id, run_id),
+        )

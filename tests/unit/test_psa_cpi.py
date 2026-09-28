@@ -69,3 +69,16 @@ def test_scope_is_2026_onward_by_default() -> None:
 def test_start_before_2026_is_rejected() -> None:
     with pytest.raises(InvalidRequest, match="2026"):
         cpi.years_in_scope(ALL_YEARS, start="2025-12", end=None)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [("2026-13", None), ("2026-1", None), ("nonsense", None), ("2026-02", "2026-01")],
+)
+def test_invalid_ranges_fail_before_metadata_resolution(start: str, end: str | None) -> None:
+    with pytest.raises(InvalidRequest):
+        cpi.validate_range(start, end)
+
+
+def test_end_after_latest_year_is_clamped() -> None:
+    assert cpi.years_in_scope(["2026", "2027"], "2026-01", "2030-12") == ["2026", "2027"]

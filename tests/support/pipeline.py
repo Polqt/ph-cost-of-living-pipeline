@@ -9,12 +9,19 @@ from tests.support.fake_pxweb import FakePxWeb
 SCOPE_2026 = 20 * 14 * 1 * 13  # geographies x commodities x year 2026 (scope floor) x periods
 
 
-def run_ingest(fake: FakePxWeb, db_url: str, landing: Path) -> RunResult:
+def run_ingest(
+    fake: FakePxWeb,
+    db_url: str,
+    landing: Path,
+    *,
+    start: str | None = None,
+    end: str | None = None,
+) -> RunResult:
     with client.new_http_client(transport=fake.transport()) as http:
         return ingest(
             cpi.DATASET,
-            start=None,
-            end=None,
+            start=start,
+            end=end,
             database_url=db_url,
             landing_root=landing,
             http=http,

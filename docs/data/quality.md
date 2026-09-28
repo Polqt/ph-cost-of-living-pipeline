@@ -46,4 +46,9 @@ Invalid records are **never silently discarded**.
 The quarantine stores the record as received, the `run_id`, the dataset, and the rule that
 rejected it. Its exact form (table vs file) is an M1 decision.
 
+For PSA CPI, `invalid_value`, `non_positive_value`, and available-to-`..` regressions are stored
+in `raw.quarantine` in the same transaction as accepted observations. More than 1% of received
+cells quarantined fails and rolls back the entire load. The failed run message includes per-rule
+counts and up to five affected keys.
+
 Thresholds are set per dataset in its contract once real data shows the normal noise level.

@@ -48,6 +48,7 @@ for each observation in the validated snapshot:
 - A → A: no change. A → B: 2 versions. A → B → A: 3 versions, current = A. All correct.
 - Enforced in PostgreSQL: `UNIQUE (business key) WHERE superseded_by_run_id IS NULL` (one current version), plus `UNIQUE (business key, first_seen_run_id)` (a run can't create two versions of one key).
 - Keys that disappear from a later snapshot are **not** deleted or superseded automatically. The contract fails when in-scope labels vanish (see [psa.md contract](../data/sources/psa.md#source-contract-proposed-from-observed-responses)).
+- If an existing available CPI value becomes `..`, the current version remains current and the cell is quarantined as `value_disappeared`.
 - Staging reads current versions. History stays queryable for "as first published" analysis.
 
 ## Transactions

@@ -23,6 +23,39 @@ def test_transient_data_failures_heal_and_run_succeeds(migrated_db: str, tmp_pat
     assert scalar(migrated_db, "SELECT requests_made FROM raw.ingestion_run") == len(fake.requests)
 
 
+def test_rerun_after_interrupted_fetch_recovers_cleanly(migrated_db: str, tmp_path: Path) -> None:
+    fake = FakePxWeb()
+    fake.data_faults = [None, *[httpx.ReadError("connection closed") for _ in range(4)]]
+
+    with pytest.raises(PipelineError):
+        run_ingest(fake, migrated_db, tmp_path)
+    assert scalar(migrated_db, "SELECT status FROM raw.ingestion_run") == "failed"
+    for table in ("psa_cpi_observation_version", "source_payload", "quarantine"):
+        assert scalar(migrated_db, f"SELECT count(*) FROM raw.{table}") == 0
+
+    result = run_ingest(fake, migrated_db, tmp_path)
+    assert (
+        scalar(
+            migrated_db, "SELECT status FROM raw.ingestion_run WHERE run_id = %s", (result.run_id,)
+        )
+        == "succeeded"
+    )
+    assert scalar(migrated_db, "SELECT count(*) FROM raw.psa_cpi_observation_version") == SCOPE_2026
+
+
+def test_start_before_scope_fails_after_metadata_without_data_requests(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    fake = FakePxWeb()
+
+    with pytest.raises(PipelineError, match="backcast tables"):
+        run_ingest(fake, migrated_db, tmp_path, start="2025-12")
+
+    assert [request.method for request in fake.requests] == ["GET", "GET"]
+    assert scalar(migrated_db, "SELECT status FROM raw.ingestion_run") == "failed"
+    assert scalar(migrated_db, "SELECT error_class FROM raw.ingestion_run") == "invalid_request"
+
+
 @pytest.mark.parametrize(
     ("faults", "error_class", "attempts"),
     [
@@ -40,7 +73,7 @@ def test_transient_data_failures_heal_and_run_succeeds(migrated_db: str, tmp_pat
 def test_source_failure_fails_run_with_its_class_and_loads_nothing(
     migrated_db: str,
     tmp_path: Path,
-    faults: list[httpx.Response | Exception],
+    faults: list[httpx.Response | Exception | None],
     error_class: str,
     attempts: int,
 ) -> None:

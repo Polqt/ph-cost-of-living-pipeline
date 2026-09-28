@@ -21,10 +21,14 @@ backfills, and reruns all use this same entry point (see [pipelines overview](ov
 ## PSA CPI
 
 - The source selects by **Year** and **Period** only, with no date-range filter. `start`/`end` (`YYYY-MM`) map to the covering Year labels plus a period filter. Codes are resolved **from labels via metadata on every run** (Year codes are positional and differ per table).
-- Range bounds come from the table's metadata (`0012M4ACP22`: 2018 → latest). A `start` before 2018 is an **error**: earlier history lives in separate backcast tables (`0012M4ACP26`/`28`), which are separate datasets if ever needed.
+- Bounds must be real `YYYY-MM` months and `start <= end`. PXWeb cannot filter months in this dataset, so selected years widen to full calendar years; the resolved years are stored on successful run rows.
+- The M1 CPI scope begins at 2026. An earlier `start` is rejected after metadata is fetched, and the failed run records `invalid_request`; earlier history belongs to the separate backcast tables. An `end` beyond the latest metadata year is clamped and logged.
+- Range bounds come from the table's metadata (`0012M4ACP22`: 2018 → latest), while this milestone's selected scope begins at 2026. Earlier history lives in separate backcast tables (`0012M4ACP26`/`28`), which are separate datasets if ever needed.
 - **Chunking:** stay within the advertised 1,000 cells per request even though it wasn't enforced when observed. Example: 5 geographies × 14 commodities × 13 periods × 1 year = 910 cells.
 - **Pacing:** ≤ 1 request/s, far under the advertised 30 per 10 s. No concurrency.
 - Because incremental runs are full scoped snapshots (see [incremental-loading](incremental-loading.md#psa-cpi)), a full-range backfill and a scheduled run are the **same call** with different bounds.
+
+Replay uses `phcol replay --run-dir <path>` to load a complete, checksum-valid landing without HTTP. It creates a new `mode=replay` run and records the source run ID. Replay rebuilds a database; it is not a rewind operation.
 
 ## Interactions
 

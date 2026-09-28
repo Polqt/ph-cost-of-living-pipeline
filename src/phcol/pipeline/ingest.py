@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import httpx
 import psycopg
 
-from phcol.core.errors import InvalidRequest, PipelineError
+from phcol.core.errors import InvalidRequest, LandingError, PipelineError
 from phcol.core.logs import log_context
 from phcol.db import load
 from phcol.pipeline.landing import RunLanding, read_landed, run_folder
@@ -42,6 +42,7 @@ def ingest(
 ) -> RunResult:
     if dataset != cpi.DATASET:
         raise InvalidRequest(f"unknown dataset {dataset!r}; known: {cpi.DATASET}")
+    cpi.validate_range(start, end)
     run_id, started = uuid4(), datetime.now(UTC)
     with log_context(run_id=str(run_id), dataset=dataset):
         log.info("run_started", extra={"start": start, "end": end})
@@ -92,6 +93,9 @@ def _extract(
     for warning in table.warnings:
         log.warning("contract_warning", extra={"detail": warning})
     years = cpi.years_in_scope(table.years, start, end)
+    log.info(
+        "range_resolved", extra={"requested_start": start, "requested_end": end, "years": years}
+    )
 
     for i, plan in enumerate(cpi.plan_queries(table, years), start=1):
         landing.write(f"part-{i:04d}.request.json", "request", plan.body)
@@ -115,13 +119,48 @@ def _extract(
 def load_landed_run(folder: Path, run_id: UUID, dataset: str, database_url: str) -> load.LoadCounts:
     """Validate and normalize a complete landed run from disk, then load it in one transaction."""
     manifest, files = read_landed(folder)
+    entries = manifest["files"]
+    names = {entry["name"] for entry in entries}
+    if len(names) != len(entries):
+        raise LandingError("landing manifest contains duplicate filenames")
+    if not {"listing.json", "metadata.json"}.issubset(names):
+        raise LandingError("landing manifest is missing listing.json or metadata.json")
+    data_entries = [entry for entry in entries if entry["kind"] == "data"]
+    expected_requests = {e["name"].removesuffix(".json") + ".request.json" for e in data_entries}
+    landed_requests = {e["name"] for e in entries if e["kind"] == "request"}
+    if not data_entries or landed_requests != expected_requests:
+        raise LandingError("landing manifest has incomplete data/request pairs")
     table = cpi.resolve_metadata(files["metadata.json"])
+    try:
+        resolved_years = cpi.years_in_scope(
+            table.years, manifest["requested_start"], manifest["requested_end"]
+        )
+        stored_years = [int(year) for year in manifest["resolved_years"]]
+    except (InvalidRequest, KeyError, TypeError, ValueError) as e:
+        raise LandingError(f"landing manifest has invalid range metadata: {e}") from e
+    if stored_years != [int(year) for year in resolved_years]:
+        raise LandingError("landing manifest resolved years do not match its requested range")
+    expected_cells = set().union(*(p.cells for p in cpi.plan_queries(table, resolved_years)))
+    landed_cells: set[cpi.Cell] = set()
+    planned_cell_count = 0
     observations: list[cpi.Observation] = []
-    for entry in manifest["files"]:
-        if entry["kind"] == "data":
-            request = entry["name"].removesuffix(".json") + ".request.json"
-            plan = cpi.plan_from_request(files[request], table)
-            observations += cpi.parse_part(files[entry["name"]], plan, table)
+    quarantine_rows: list[tuple[str, str, str, dict[str, object], cpi.Cell | None]] = []
+    cells_received = 0
+    for entry in data_entries:
+        request = entry["name"].removesuffix(".json") + ".request.json"
+        plan = cpi.plan_from_request(files[request], table)
+        planned_cell_count += len(plan.cells)
+        landed_cells.update(plan.cells)
+        cells_received += len(plan.cells)
+        part_quarantine: list[cpi.QuarantinedCell] = []
+        observations += cpi.parse_part(
+            files[entry["name"]], plan, table, part_quarantine, entry["name"]
+        )
+        quarantine_rows.extend(
+            (entry["name"], q.rule, q.reason, q.record, q.cell) for q in part_quarantine
+        )
+    if landed_cells != expected_cells or planned_cell_count != len(expected_cells):
+        raise LandingError("landing data parts do not cover the complete requested year range")
     log.info("validation_summary", extra={"cells": len(observations)})
 
     payloads = [
@@ -143,9 +182,32 @@ def load_landed_run(folder: Path, run_id: UUID, dataset: str, database_url: str)
         landing_uri=folder.resolve().as_uri(),
         payloads=payloads,
         observations=observations,
+        quarantined=quarantine_rows,
+        cells_received=cells_received,
         source_table_updated=cpi.table_updated(files["listing.json"]),
         resolved_years=manifest["resolved_years"],
         requests_made=manifest["requests_made"],
     )
     log.info("load_committed", extra=vars(counts))
     return counts
+
+
+def replay(folder: Path, *, database_url: str) -> RunResult:
+    """Rebuild raw from a complete landing; replay is for rebuilding, not rewinding."""
+    dataset = cpi.DATASET
+    run_id = uuid4()
+    with log_context(run_id=str(run_id), dataset=dataset):
+        load.start_run(database_url, run_id, dataset, None, None, mode="replay")
+        try:
+            manifest, _ = read_landed(folder)
+            if manifest.get("dataset") != dataset:
+                raise InvalidRequest(f"unknown dataset in landing {manifest.get('dataset')!r}")
+            load.set_replay_source(database_url, run_id, UUID(manifest["run_id"]))
+            counts = load_landed_run(folder, run_id, dataset, database_url)
+        except Exception as e:
+            try:
+                load.fail_run(database_url, run_id, _error_class(e), f"{type(e).__name__}: {e}")
+            except Exception:
+                log.exception("run_failure_not_recorded")
+            raise
+    return RunResult(run_id, "succeeded", folder, counts)

@@ -4,11 +4,13 @@ import argparse
 import logging
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
+from phcol.core.errors import InvalidRequest
 from phcol.core.logs import configure_logging
 from phcol.core.settings import SettingsError, load_settings
 from phcol.db.migrate import migrate
-from phcol.pipeline.ingest import ingest
+from phcol.pipeline.ingest import ingest, replay
 from phcol.psa import cpi
 from phcol.psa.client import new_http_client
 
@@ -27,6 +29,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     ingest_cmd.add_argument("--dataset", required=True, choices=[cpi.DATASET])
     ingest_cmd.add_argument("--start", help="YYYY-MM (widened to whole years); default: all")
     ingest_cmd.add_argument("--end", help="YYYY-MM (widened to whole years); default: all")
+    replay_cmd = commands.add_parser(
+        "replay", help="rebuild raw from a landing; for rebuilding, not rewinding"
+    )
+    replay_cmd.add_argument("--run-dir", required=True)
     args = parser.parse_args(argv)
 
     configure_logging()
@@ -40,6 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "migrate":
             migrate(settings.database_url.get_secret_value())
         elif args.command == "ingest":
+            cpi.validate_range(args.start, args.end)
             with new_http_client() as http:
                 ingest(
                     args.dataset,
@@ -49,6 +56,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     landing_root=settings.landing_root,
                     http=http,
                 )
+        elif args.command == "replay":
+            replay(Path(args.run_dir), database_url=settings.database_url.get_secret_value())
+    except InvalidRequest as e:
+        print(f"phcol: {e}", file=sys.stderr)
+        return EXIT_USAGE
     except Exception as e:
         # Class name only: driver messages can echo connection details.
         log.exception("command_failed", extra={"command": args.command, "error": type(e).__name__})

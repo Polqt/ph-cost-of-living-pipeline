@@ -89,11 +89,37 @@ def read_landed(folder: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     manifest_path = folder / MANIFEST
     if not manifest_path.is_file():
         raise LandingError(f"incomplete landing (no {MANIFEST}): {folder}")
-    manifest: dict[str, Any] = json.loads(manifest_path.read_bytes())
-    files: dict[str, bytes] = {}
-    for entry in manifest["files"]:
-        data = (folder / entry["name"]).read_bytes()
-        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
-            raise LandingError(f"checksum mismatch for {entry['name']} in {folder}")
-        files[entry["name"]] = data
-    return manifest, files
+    try:
+        manifest: dict[str, Any] = json.loads(manifest_path.read_bytes())
+        required = {
+            "run_id",
+            "dataset",
+            "requested_start",
+            "requested_end",
+            "resolved_years",
+            "requests_made",
+            "files",
+        }
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("manifest_version") != MANIFEST_VERSION
+            or not required.issubset(manifest)
+            or not isinstance(manifest["files"], list)
+        ):
+            raise LandingError(f"invalid manifest structure in {folder}")
+        files: dict[str, bytes] = {}
+        for entry in manifest["files"]:
+            name = entry["name"]
+            if Path(name).name != name:
+                raise LandingError(f"invalid landed filename {name!r}")
+            data = (folder / name).read_bytes()
+            if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+                raise LandingError(f"checksum mismatch for {name} in {folder}")
+            if len(data) != entry["size"]:
+                raise LandingError(f"size mismatch for {name} in {folder}")
+            files[name] = data
+        return manifest, files
+    except LandingError:
+        raise
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
+        raise LandingError(f"invalid or incomplete landing {folder}: {e}") from e
