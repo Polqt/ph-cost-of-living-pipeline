@@ -3,16 +3,20 @@
 A runbook answers one question: **"What does an engineer actually do when this happens?"**
 It has numbered steps, exact commands, how to verify each step worked, and when to escalate or stop.
 
-**There are no runbooks yet.** Nothing runs in M0, and a procedure for infrastructure that doesn't
-exist would be fiction. Each runbook is written in the milestone that creates the thing it operates,
-and tested by following it once.
+Runbooks are written with the milestone that creates the thing they operate and are followed once
+before that milestone closes.
+
+## Available
+
+| Runbook | Written in | Covers |
+|---|---|---|
+| [local-development.md](local-development.md) | M1 | Set up env, start Postgres, migrate, ingest, verify counts, replay, run tests |
+| [source-schema-change.md](source-schema-change.md) | M1 | Contract failure, Cloudflare block, incomplete landing, or unknown run outcome |
 
 ## Planned
 
 | Runbook | Written in | Covers |
 |---|---|---|
-| `local-development.md` | M1 | Set up env, start Postgres, run an ingestion, run tests |
-| `source-schema-change.md` | M1 | Contract failed: inspect preserved payload, update source doc + contract, add fixture, rerun (see [contracts](../data/contracts.md#change-handling)) |
 | `backfill.md` | M1 (CLI), extended in M3 (Airflow) | Run a range safely; verify counts; rebuild dbt |
 | `pipeline-failure.md` | M3 | Triage by error class using run metadata and logs |
 | `database-recovery.md` | When data exists worth recovering | Rebuild `raw` from landing-zone payloads; restore from backup |

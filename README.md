@@ -19,23 +19,22 @@ API → dataframe → dashboard script.
 
 | Source | Data | Status |
 |---|---|---|
-| Philippine Statistics Authority (PSA) | CPI, inflation, possibly retail prices | PLANNED (M1): access method not yet verified |
+| Philippine Statistics Authority (PSA) | CPI, inflation, possibly retail prices | CURRENT (M1B): CPI ingestion live-verified |
 | Bangko Sentral ng Pilipinas (BSP) | USD/PHP exchange rates | PLANNED (M2): access method not yet verified |
 | Department of Energy (DOE) | Gasoline, diesel, kerosene prices | PLANNED (M4): access method not yet verified |
 
-None of these sources' endpoints, schemas, or update behavior has been verified yet.
-See [docs/data/sources/](docs/data/sources/README.md).
+PSA OpenSTAT access and the selected CPI dataset are verified; BSP and DOE remain unverified.
+See [source evidence](docs/data/sources/README.md).
 
 ## Status
 
-**M1B: PSA CPI vertical slice, in progress.** M0 (foundation) and M1A (PSA source verification)
-are done. Only rows marked CURRENT below work today.
+**M1B: PSA CPI vertical slice complete.** M0 and M1A are complete. M2 is next.
 
 | Component | Status |
 |---|---|
 | Documentation, standards, roadmap | CURRENT |
 | Python project, local PostgreSQL (Docker Compose), migrations, CI | CURRENT |
-| PSA CPI ingestion | IN PROGRESS (M1B) |
+| PSA CPI ingestion | CURRENT (M1B complete) |
 | dbt | PLANNED |
 | MinIO / S3 raw storage, Airflow, Metabase, Snowflake | PLANNED |
 | PySpark, Databricks, Delta Lake | EXPERIMENTAL (learning lab) |
@@ -69,8 +68,8 @@ Rationale and introduction triggers: [technology](docs/architecture/technology.m
 | | Milestone |
 |---|---|
 | M0 | Repository and engineering foundation ✓ |
-| M1 | PSA CPI vertical slice: extract → preserve → validate → PostgreSQL raw ← **current** |
-| M2 | dbt modeling + BSP exchange rates + data quality |
+| M1 | PSA CPI vertical slice: extract → preserve → validate → PostgreSQL raw ✓ |
+| M2 | dbt modeling + BSP exchange rates + data quality ← **next** |
 | M3 | Object storage (MinIO) + Airflow orchestration |
 | M4 | DOE fuel prices + cross-source marts |
 | M5 | Metabase / BI |
@@ -90,18 +89,11 @@ Scope and exit criteria: [roadmap](docs/project/roadmap.md).
 | [docs/pipelines/](docs/pipelines/overview.md) | How data moves: [ingestion](docs/pipelines/ingestion.md), [incremental loading](docs/pipelines/incremental-loading.md), [idempotency](docs/pipelines/idempotency.md), [backfills](docs/pipelines/backfills.md), [orchestration](docs/pipelines/orchestration.md) |
 | [docs/engineering/](docs/engineering/standards.md) | How code is written: [python](docs/engineering/python.md), [SQL/dbt](docs/engineering/sql-dbt.md), [testing](docs/engineering/testing.md), [observability](docs/engineering/observability.md), [security](docs/engineering/security.md), [git](docs/engineering/git.md) |
 | [docs/decisions/](docs/decisions/README.md) | Architecture Decision Records |
-| [docs/runbooks/](docs/runbooks/README.md) | Operational procedures (none yet) |
+| [docs/runbooks/](docs/runbooks/README.md) | [local development](docs/runbooks/local-development.md), [source schema changes](docs/runbooks/source-schema-change.md) |
 
 ## Getting started
 
-Requires [uv](https://docs.astral.sh/uv/) and Docker. Ingestion is still being built (M1B); today
-you can set up the database:
-
-```bash
-cp .env.example .env        # then replace the placeholder passwords
-docker compose up -d --wait
-uv run phcol migrate
-uv run pytest               # integration tests need PHCOL_TEST_DATABASE_URL (see .env.example)
-```
-
-A full local-development runbook arrives at the end of M1B.
+Requires [uv](https://docs.astral.sh/uv/) and Docker. Follow the
+[local development runbook](docs/runbooks/local-development.md) to configure PostgreSQL, ingest
+PSA CPI, verify an idempotent rerun, and run checks. For contract failures or source blocks, see the
+[source schema change runbook](docs/runbooks/source-schema-change.md).

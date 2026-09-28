@@ -15,7 +15,7 @@ Evidence was gathered 2026-09-27/28 by direct API requests (saved in
 
 | Fact | Evidence |
 |---|---|
-| OpenSTAT exposes a **PXWeb API v1** at `https://openstat.psa.gov.ph/PXWeb/api/v1/{lang}/` | `GET …/api/v1/en/` → `[{"dbid":"DB","text":"DB"}]` |
+| OpenSTAT exposes a **PXWeb API v1** at `https://openstat.psa.gov.ph/PXWeb/api/v1/{lang}/` | `GET …/api/v1/en/` → `[{"dbid":"DB","text":"DB"}]`; rechecked by the live smoke/full-scope ingest on 2026-09-28 |
 | Navigation: `GET …/en/DB/{folder}/…` lists children (`id`, `type` = `l` folder / `t` table, `text`, `updated` for tables) | Observed |
 | CPI path: `DB/2M/PI/CPI/{2012 \| 2018 \| 2018NEW}/` (Prices → Price Indices → CPI All Income Households) | Observed |
 | **Table metadata:** `GET …/{table}.px` → JSON `{title, variables[]}`, each variable having `code`, `text`, `values[]`, `valueTexts[]`, and `time` on Year | Fixture `0012M4ACP22_metadata.json` |
@@ -195,11 +195,13 @@ Checked in this order on every run. Any failure **fails the run** unless marked 
 | — | Out-of-scope labels appearing in metadata (new province, new commodity) | WARN only; the scope is explicit |
 | — | Empty response for a non-empty selection | Covered by #8 → FAIL |
 
-**Implemented (M1B ticket 05):** `phcol.psa.cpi`, `CONTRACT_VERSION = 1`, recorded in every run's
-manifest. The out-of-scope baseline for check "—" (warn only) is `src/phcol/psa/cpi_known_labels.json`
+**Implemented (M1B):** `phcol.psa.cpi`, `CONTRACT_VERSION = 1`, recorded in every run's manifest.
+The out-of-scope baseline for check "—" (warn only) is `src/phcol/psa/cpi_known_labels.json`
 (120 geography names, 354 commodity codes, from the verified M1A metadata). Update it together with
-`CONTRACT_VERSION` after reviewing a PSA change. Rule ids appear in `ContractViolation` messages
-(`variables`, `title`, `unique_labels`, `year_labels`, `period_labels`, `scope_labels`, `columns`,
-`row_count`, `malformed_json`, …). Check 9 (non-numeric value) still fails the run until ticket 08 adds quarantine.
+`CONTRACT_VERSION` after reviewing a PSA change. Structural rule ids appear in
+`ContractViolation` messages (`variables`, `title`, `unique_labels`, `year_labels`, `period_labels`,
+`scope_labels`, `columns`, `row_count`, `malformed_json`, …). Isolated malformed and non-positive
+values are quarantined as `invalid_value` and `non_positive_value`; available-to-`..` regressions
+are quarantined as `value_disappeared`. A run rolls back when quarantined cells exceed 1%.
 
 Types: value parsed as `Decimal` and compared **numerically** (`Decimal("97.200000000000") == Decimal("97.2")`), so padding drift (hazard 6) is never a revision (see [idempotency](../../pipelines/idempotency.md)). `".."` → `NULL` value with `value_status = 'not_available'`. It is never a zero.

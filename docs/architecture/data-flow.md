@@ -48,22 +48,24 @@ sequenceDiagram
 
 ## Metadata flow
 
-Every run produces a metadata record. Each `raw` row carries enough of it to trace lineage:
+Each run and each landed file has a separate metadata record. Observation versions point to the run;
+landed-file checksums and HTTP metadata live in `raw.source_payload`:
 
 | Field | Set at | Purpose |
 |---|---|---|
-| `run_id` | Run start | Correlate logs, landing object, raw rows |
-| `source`, `dataset` | Run start | Identity |
-| `requested_start`, `requested_end` | Run start | What period was asked for |
-| `extracted_at` | Extraction | When data was fetched (UTC) |
-| `payload_uri`, `payload_sha256` | Landing write | Link each row to its exact source bytes; detect unchanged payloads |
-| `records_received / loaded / quarantined` | Load | Completeness check |
-| `status`, `error` | Run end | Observability, freshness |
+| `raw.ingestion_run.run_id`, `dataset`, `mode`, `replay_of_run_id` | Run start | Correlate logs and observations; identify replay provenance |
+| `requested_start`, `requested_end`, `resolved_years` | Run start / range resolution | Record requested range and whole-year expansion |
+| `started_at`, `finished_at`, `status`, `error_class`, `error_message` | Run lifecycle | Outcome, duration, and failure diagnosis |
+| `landing_uri`, `source_table_updated`, `requests_made` | Load commit | Link to complete landing and source update stamp |
+| `cells_received`, `versions_inserted`, `versions_superseded`, `observations_unchanged`, `cells_quarantined` | Load commit | Record what the run validated and changed |
+| `raw.source_payload.run_id`, `file_name`, `kind`, `uri` | Load commit | Locate each manifest-listed landed file |
+| `sha256`, `size_bytes`, `http_status`, `fetched_at` | Landing / load commit | Verify bytes and retain response metadata |
 
-| `source_table_id`, `source_last_updated` | Metadata fetch | Source table identity and its update stamp (PSA: PX `LAST-UPDATED`) |
-| `request_body` | Extraction | PXWeb data requests are POSTs, so the body is needed to replay or reproduce |
-
-Exact column names are decided in M1. See [observability](../engineering/observability.md).
+The manifest stores the run ID, source/dataset/table identity, contract version, requested bounds,
+resolved years, request count, and each file's checksum, size, and HTTP details. Each PXWeb POST
+body is preserved as its own `request` file next to its data response. Payload rows are recorded in
+PostgreSQL only when the load transaction succeeds; failed or incomplete landing folders remain on
+disk as evidence. See [observability](../engineering/observability.md).
 
 ## Raw payload layout ([ADR-002](../decisions/002-raw-landing-layout.md))
 

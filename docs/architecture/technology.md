@@ -6,7 +6,7 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 
 | Technology | Status | Introduce in |
 |---|---|---|
-| Python (+ uv, httpx, Pydantic, pytest, Ruff, mypy) | CURRENT (project + tooling; ingestion in progress) | M1 |
+| Python (+ uv, httpx, Pydantic, pytest, Ruff, mypy) | CURRENT (PSA CPI M1B complete) | M1 |
 | PostgreSQL | CURRENT (local, Docker Compose; migrations only) | M1 |
 | Docker Compose | CURRENT (PostgreSQL only) | M1 |
 | GitHub Actions (CI) | CURRENT (lint, types, tests incl. Postgres) | M1 |

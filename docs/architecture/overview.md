@@ -4,9 +4,11 @@ Status labels used across the docs:
 **CURRENT** = exists in this repo · **PLANNED** = committed direction, not built ·
 **EXPERIMENTAL** = learning lab, not part of the production path.
 
-## Current architecture (M0)
+## Current architecture (M1B)
 
-Nothing runs. The repository contains documentation only.
+The PSA CPI vertical slice runs from OpenSTAT through filesystem landing and contract validation into
+versioned PostgreSQL `raw` tables. `phcol replay` rebuilds `raw` from a verified landing. See the
+[pipeline overview](../pipelines/overview.md) and [local development runbook](../runbooks/local-development.md).
 
 ## Target architecture
 
@@ -33,8 +35,8 @@ flowchart LR
 
 | Component | Responsibility | Not responsible for | Status |
 |---|---|---|---|
-| Python ingestion | Extract, preserve raw payload, validate contract, load `raw`, record run metadata | Business logic, joins, analytics | PLANNED (M1) |
-| Landing zone | Immutable raw payloads with a stable key layout | Querying | PLANNED (FS in M1) |
+| Python ingestion | Extract, preserve raw payload, validate contract, load `raw`, record run metadata | Business logic, joins, analytics | CURRENT (PSA CPI M1B) |
+| Landing zone | Immutable raw payloads with a stable key layout | Querying | CURRENT (filesystem M1; MinIO M3 → S3 M6 planned) |
 | PostgreSQL | Warehouse: `raw` tables, dbt-built schemas, uniqueness constraints | Storing raw bytes long-term | CURRENT (local; `raw` schema + migrations) |
 | dbt | All SQL transformation and SQL-level tests from `raw` to marts | Extraction, scheduling | PLANNED (M2) |
 | Airflow | Scheduling, dependencies, retries, backfill triggering | Transformation logic | PLANNED (M3) |

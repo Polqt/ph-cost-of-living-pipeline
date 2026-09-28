@@ -23,8 +23,8 @@ Later milestones stay intentionally vague until earlier ones produce real knowle
 
 - **Objective:** one dataset, end to end, done properly: PSA → Python → raw preservation → validation → PostgreSQL raw schema.
 - **Scope:**
-  - **M1A (done, pending review):** verify PSA access method, format, grain, and revision behavior. Findings in [psa.md](../data/sources/psa.md); fixtures in `tests/fixtures/psa/`.
-  - **M1B:** everything below.
+  - **M1A (complete):** verify PSA access method, format, grain, and revision behavior. Findings in [psa.md](../data/sources/psa.md); fixtures in `tests/fixtures/psa/`.
+  - **M1B (complete):** implement the CLI, live-verified PSA ingestion, replay, runbooks, and CI checks.
   - Python project (uv, Ruff, mypy, pytest) with one CLI entry point: `dataset`, `start`, `end`.
   - HTTP client with timeout, bounded retries, and error classification.
   - Raw payload landing on the local filesystem, plus a metadata record.
@@ -35,7 +35,7 @@ Later milestones stay intentionally vague until earlier ones produce real knowle
   - ADRs for the M1 decisions (see [decisions](../decisions/README.md)).
 - **Outcome:** real understanding of idempotency, contracts, and raw preservation on one source.
 - **Dependencies:** M0; PSA source verification. This is the first task of M1. If PSA has no usable machine-readable access, M1 scope changes.
-- **Exit criteria:** running the same load twice yields identical row counts; a backfill over a historical range works; a malformed or changed payload fails or quarantines with a clear message; CI passes; `local-development` runbook exists.
+- **Exit criteria (met):** a live full-scope load and rerun are idempotent; a supported date range backfill works; malformed or changed payloads fail or quarantine clearly; CI passes; both M1 runbooks exist and have been followed.
 
 ## M2: dbt modeling, then BSP exchange rates
 
