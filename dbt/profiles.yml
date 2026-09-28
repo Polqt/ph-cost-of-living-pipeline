@@ -10,3 +10,12 @@ phcol_cpi_analytics:
       dbname: "{{ env_var('POSTGRES_DB') }}"
       schema: "{{ env_var('DBT_SCHEMA', 'm2a_dev') }}"
       threads: 4
+    ci:
+      type: postgres
+      host: "{{ env_var('DBT_HOST', '127.0.0.1') }}"
+      port: "{{ env_var('POSTGRES_PORT', '5432') | int }}"
+      user: "{{ env_var('POSTGRES_USER') }}"
+      password: "{{ env_var('POSTGRES_PASSWORD') }}"
+      dbname: "{{ env_var('POSTGRES_DB') }}"
+      schema: "{{ env_var('DBT_SCHEMA', 'm2a_ci') }}"
+      threads: 4

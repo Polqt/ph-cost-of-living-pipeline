@@ -70,6 +70,50 @@ Set up PostgreSQL, load the scoped PSA CPI series, and verify an idempotent reru
    uv run pytest -m "not live"
    ```
 
+## Inspect PostgreSQL with HeidiSQL
+
+PostgreSQL runs in Docker, with its port published to the Windows host. Start it and check its
+health from PowerShell:
+
+```powershell
+docker compose up -d --wait
+docker compose ps
+```
+
+In HeidiSQL, create a new **PostgreSQL (TCP/IP)** session with:
+
+| Setting | Value |
+|---|---|
+| Hostname / IP | `127.0.0.1` |
+| Port | `POSTGRES_PORT` from `.env` (default `5432`) |
+| User | `POSTGRES_USER` from `.env` (default `phcol`) |
+| Password | `POSTGRES_PASSWORD` from `.env` |
+| Database | `POSTGRES_DB` from `.env` (default `phcol`) |
+
+Use the same values in `.env`; do not paste them into a committed file. `postgres` is the Docker
+service name for connections from other containers. HeidiSQL runs on Windows, so it connects to
+`127.0.0.1` and the published host port.
+
+After `phcol migrate`, browse the `raw` schema for M1B data. After a dbt build, browse
+`m2a_dev_staging` and `m2a_dev_marts` (or the schema prefix set by `DBT_SCHEMA`). Useful tables are
+`raw.ingestion_run`, `raw.psa_cpi_observation_version`, `m2a_dev_marts.fct_cpi_monthly`,
+`m2a_dev_marts.fct_cpi_annual_average`, and `m2a_dev_marts.dim_month`. dbt creates the target
+schemas when it builds; the raw schema appears after migrations.
+
+You can run a read-only check directly in HeidiSQL's query tab:
+
+```sql
+SELECT ref_year, ref_period, geography_name, commodity_name, cpi_value,
+       value_status, yoy_inflation_pct
+FROM m2a_dev_marts.fct_cpi_monthly
+ORDER BY ref_year DESC, month_start_date DESC
+LIMIT 25;
+```
+
+To stop the local database container when finished, run `docker compose stop`. Its Docker volume
+persists the database; `docker compose down -v` removes that data and should only be used when you
+intentionally want a clean local database.
+
 ## Build the monthly CPI mart
 
 After a successful ingest or replay, use the local environment variables from `.env` to build the
@@ -87,6 +131,21 @@ matches the same source table, geography, and commodity. It stays NULL when eith
 missing or unavailable; current 2026 data has no 2025 baseline, so its YoY values are NULL. A dbt
 build must be rerun after ingest or replay for table-materialized marts to reflect accepted raw
 revisions and recompute YoY. No PSA request is made by dbt.
+
+Check source freshness separately from the build. The check uses only successful PSA `ingest` runs
+for `psa_cpi_2018_newgeo`; successful replay and failed runs do not count. Its 45-day warning and
+75-day error thresholds are starting operational values, not a verified PSA service-level promise.
+Generate and serve the model docs to inspect descriptions and lineage:
+
+```powershell
+uv run --env-file .env dbt source freshness --project-dir dbt --profiles-dir dbt --target dev
+uv run --env-file .env dbt docs generate --project-dir dbt --profiles-dir dbt --target dev
+uv run --env-file .env dbt docs serve --project-dir dbt --profiles-dir dbt --target dev
+```
+
+CI parses the dbt project and runs its complete build and tests through the PostgreSQL-backed
+integration suite. Those tests insert deterministic synthetic rows; CI does not call PSA. Generated
+dbt artifacts stay local under `dbt/target/`.
 
 ## Optional live smoke test
 

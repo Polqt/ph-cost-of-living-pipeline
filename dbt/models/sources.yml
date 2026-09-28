@@ -6,6 +6,30 @@ sources:
     description: >
       M1B source-fidelity tables. Python owns writes; dbt reads them without mutation.
     tables:
+      - name: ingestion_run
+        description: >
+          One row per ingestion or replay attempt. Freshness measures finished_at only for
+          successful PSA ingest runs for psa_cpi_2018_newgeo; replay does not contact PSA.
+        config:
+          loaded_at_field: finished_at
+          freshness:
+            warn_after: {count: 45, period: day}
+            error_after: {count: 75, period: day}
+            filter: >-
+              dataset = 'psa_cpi_2018_newgeo'
+              and mode = 'ingest'
+              and status = 'succeeded'
+        columns:
+          - name: run_id
+            description: Unique identity for this ingestion or replay attempt.
+          - name: dataset
+            description: Dataset scope handled by the run.
+          - name: mode
+            description: ingest contacts PSA; replay rebuilds from a stored landing.
+          - name: status
+            description: Final outcome; only succeeded runs contribute to freshness.
+          - name: finished_at
+            description: Completion timestamp used by source freshness.
       - name: psa_cpi_observation_version
         description: >
           Version history for PSA CPI 2018=100 table 0012M4ACP22. Its business key is

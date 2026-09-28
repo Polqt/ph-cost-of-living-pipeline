@@ -29,13 +29,22 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       PHCOL_TEST_DATABASE_URL: postgresql://phcol@localhost:5432/phcol_test
+      DBT_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: phcol
+      POSTGRES_PASSWORD: ""
+      POSTGRES_DB: phcol_test
+      DBT_SCHEMA: m2a_ci
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
       - run: uv sync --locked
+      - name: Parse dbt project
+        run: uv run dbt parse --project-dir dbt --profiles-dir dbt --target ci
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy src tests
-      - run: uv run pytest -m "not live"
+      - name: Run Python and PostgreSQL-backed dbt tests
+        run: uv run pytest -m "not live"
