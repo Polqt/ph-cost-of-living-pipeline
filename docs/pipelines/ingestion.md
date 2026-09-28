@@ -1,0 +1,62 @@
+# Ingestion
+
+Rules for the Python code that goes from the source to the `raw` schema.
+What to preserve: [data-flow](../architecture/data-flow.md). What to validate: [contracts](../data/contracts.md).
+
+## Properties every ingestion must have
+
+| Property | Means |
+|---|---|
+| Deterministic | Same payload + same code = same `raw` rows |
+| Idempotent | Rerun changes nothing unintended. See [idempotency](idempotency.md) |
+| Observable | Emits run metadata and counts. See [observability](../engineering/observability.md) |
+| Retryable | Transient failures are retried safely, within bounds |
+| Testable | Network is injectable; parsing and validation are pure functions tested on fixtures |
+| Reproducible | Warehouse `raw` can be rebuilt from preserved payloads, without the source |
+| Backfillable | Any period can be requested. See [backfills](backfills.md) |
+
+## Shape
+
+```text
+fetch(request) -> bytes          # the only network code
+preserve(bytes, metadata)        # write-once
+parse(bytes) -> records          # pure
+validate(records) -> valid, quarantined   # pure, contract-driven
+load(valid, quarantined, run)    # one DB transaction
+```
+
+This is a responsibility split, not a class hierarchy. Plain functions are fine.
+
+## HTTP rules
+
+- **Explicit timeout** on every request (connect and read). No library defaults.
+- **Bounded retries** with exponential backoff and jitter, only for retryable errors (table below).
+- **Rate limiting:** respect documented limits. When undocumented, be polite: sequential requests with a small delay. Public agency servers are not ours to load-test.
+- **Identify the client** with a descriptive User-Agent including a project URL.
+- **Validate the response**: status, content type, and non-empty body *before* preserving it as a success.
+- **Useful failure messages** include dataset, period, URL (without secrets), status, and attempt count.
+
+## Error classification
+
+| Class | Examples | Action |
+|---|---|---|
+| Transient | Timeout, connection reset, 429, 502/503/504 | Retry with backoff up to N attempts, then fail |
+| Permanent source/client | 400, 401/403, 404, 410 | Fail immediately; message names the likely cause |
+| Validation | Contract break, empty or garbage payload | No retry (same bytes, same result). Fail or quarantine per [quality](../data/quality.md) |
+| Application bug | Exceptions in our code | No retry. Fail with the traceback |
+
+`500` is ambiguous. Retry it a small number of times.
+A `200` with an HTML error page is a validation failure, not a success.
+
+**Status codes lie. Validate the body.** Observed on PSA PXWeb (see [psa.md](../data/sources/psa.md#identity-hazards-all-observed)):
+
+- An invalid selection returns **200 with empty data**, which is caught by the row-count = selection-size check, not by the status.
+- A malformed query or unknown variable returns **404 HTML**. Treat it as permanent (our query or the table changed), not "resource gone".
+- A Cloudflare challenge returns **403 HTML**. It is permanent for an automated client. Fail with a message saying a bot challenge was hit, and don't retry.
+
+## Don'ts
+
+- Don't catch broad exceptions to keep going.
+- Don't transform or clean values before `raw`, beyond parsing.
+- Don't write to `raw` outside a transaction.
+- Don't let a DAG, notebook, or script bypass this path.

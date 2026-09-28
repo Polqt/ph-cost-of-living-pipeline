@@ -1,0 +1,1 @@
+{"query":[{"code":"Geolocation","selection":{"filter":"item","values":["999"]}},{"code":"Commodity Description","selection":{"filter":"item","values":["0"]}},{"code":"Year","selection":{"filter":"item","values":["8"]}},{"code":"Period","selection":{"filter":"item","values":["0"]}}],"response":{"format":"json"}}
