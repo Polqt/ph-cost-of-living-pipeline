@@ -28,13 +28,15 @@ See [docs/data/sources/](docs/data/sources/README.md).
 
 ## Status
 
-**M0: repository and engineering foundation.** This repository contains documentation only.
-Nothing in the table below except documentation is implemented.
+**M1B: PSA CPI vertical slice, in progress.** M0 (foundation) and M1A (PSA source verification)
+are done. Only rows marked CURRENT below work today.
 
 | Component | Status |
 |---|---|
 | Documentation, standards, roadmap | CURRENT |
-| Python ingestion, PostgreSQL, dbt, Docker Compose, CI | PLANNED |
+| Python project, local PostgreSQL (Docker Compose), migrations, CI | CURRENT |
+| PSA CPI ingestion | IN PROGRESS (M1B) |
+| dbt | PLANNED |
 | MinIO / S3 raw storage, Airflow, Metabase, Snowflake | PLANNED |
 | PySpark, Databricks, Delta Lake | EXPERIMENTAL (learning lab) |
 | Kafka, Kubernetes, Hadoop, microservices | NOT CURRENTLY JUSTIFIED |
@@ -66,8 +68,8 @@ Rationale and introduction triggers: [technology](docs/architecture/technology.m
 
 | | Milestone |
 |---|---|
-| M0 | Repository and engineering foundation ← **current** |
-| M1 | PSA CPI vertical slice: extract → preserve → validate → PostgreSQL raw |
+| M0 | Repository and engineering foundation ✓ |
+| M1 | PSA CPI vertical slice: extract → preserve → validate → PostgreSQL raw ← **current** |
 | M2 | dbt modeling + BSP exchange rates + data quality |
 | M3 | Object storage (MinIO) + Airflow orchestration |
 | M4 | DOE fuel prices + cross-source marts |
@@ -92,4 +94,14 @@ Scope and exit criteria: [roadmap](docs/project/roadmap.md).
 
 ## Getting started
 
-Nothing to run yet. Setup instructions arrive with M1.
+Requires [uv](https://docs.astral.sh/uv/) and Docker. Ingestion is still being built (M1B); today
+you can set up the database:
+
+```bash
+cp .env.example .env        # then replace the placeholder passwords
+docker compose up -d --wait
+uv run phcol migrate
+uv run pytest               # integration tests need PHCOL_TEST_DATABASE_URL (see .env.example)
+```
+
+A full local-development runbook arrives at the end of M1B.

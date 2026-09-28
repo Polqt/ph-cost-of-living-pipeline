@@ -7,8 +7,9 @@ Tool-specific additions live in `CLAUDE.md`; everything shared lives here.
 
 `ph-cost-of-living-pipeline` is a data engineering project that ingests Philippine economic data
 (PSA CPI/inflation, BSP USD/PHP rates, later DOE fuel prices), preserves it raw, validates it,
-loads it into a warehouse, and models it with dbt for analysis. **Current status: M0 (documentation
-only). No pipeline code exists yet.** See [docs/project/overview.md](docs/project/overview.md).
+loads it into a warehouse, and models it with dbt for analysis. **Current status: M1B in progress.**
+The Python project, local PostgreSQL, migrations, and CI exist; PSA ingestion is being built
+(tickets in `.scratch/m1b-psa-cpi-ingestion/`). See [docs/project/overview.md](docs/project/overview.md).
 
 ## Workflow
 

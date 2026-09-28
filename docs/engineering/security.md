@@ -24,12 +24,13 @@
 
 - `uv.lock` committed; upgrades are deliberate commits.
 - Enable Dependabot (or Renovate) for security updates once the repo is on GitHub.
-- Consider `pip-audit` in CI (cheap), decided in M1.
+- `pip-audit` in CI: not adopted in the M1B foundation (three runtime dependencies). Revisit once the repo is on GitHub with Dependabot enabled.
 
 ## Secret scanning
 
 - Enable GitHub secret scanning and push protection on the repository.
-- Optionally a local pre-commit hook (e.g. gitleaks). Decide in M1. It must not be required for CI to pass.
+- Local pre-commit secret hook (e.g. gitleaks): not adopted yet; GitHub push protection is the backstop. It must never be required for CI to pass.
+- CI's PostgreSQL service uses `trust` auth, so no password (even a throwaway one) is committed.
 - Review `git diff` for secrets before every commit (see [git](git.md)).
 
 If a secret is committed: **rotate it first**, then remove it from history. Removal alone is not enough.

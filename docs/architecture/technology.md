@@ -6,10 +6,10 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 
 | Technology | Status | Introduce in |
 |---|---|---|
-| Python (+ uv, httpx, Pydantic, pytest, Ruff, mypy) | PLANNED | M1 |
-| PostgreSQL | PLANNED | M1 |
-| Docker Compose | PLANNED | M1 |
-| GitHub Actions (CI) | PLANNED | M1 |
+| Python (+ uv, httpx, Pydantic, pytest, Ruff, mypy) | CURRENT (project + tooling; ingestion in progress) | M1 |
+| PostgreSQL | CURRENT (local, Docker Compose; migrations only) | M1 |
+| Docker Compose | CURRENT (PostgreSQL only) | M1 |
+| GitHub Actions (CI) | CURRENT (lint, types, tests incl. Postgres) | M1 |
 | dbt Core | PLANNED | M2 |
 | MinIO | PLANNED | M3 |
 | Parquet | PLANNED, conditional | M3 if a consumer needs it |

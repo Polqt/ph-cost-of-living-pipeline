@@ -35,7 +35,7 @@ flowchart LR
 |---|---|---|---|
 | Python ingestion | Extract, preserve raw payload, validate contract, load `raw`, record run metadata | Business logic, joins, analytics | PLANNED (M1) |
 | Landing zone | Immutable raw payloads with a stable key layout | Querying | PLANNED (FS in M1) |
-| PostgreSQL | Warehouse: `raw` tables, dbt-built schemas, uniqueness constraints | Storing raw bytes long-term | PLANNED (M1) |
+| PostgreSQL | Warehouse: `raw` tables, dbt-built schemas, uniqueness constraints | Storing raw bytes long-term | CURRENT (local; `raw` schema + migrations) |
 | dbt | All SQL transformation and SQL-level tests from `raw` to marts | Extraction, scheduling | PLANNED (M2) |
 | Airflow | Scheduling, dependencies, retries, backfill triggering | Transformation logic | PLANNED (M3) |
 | Metabase | Read-only analysis on marts | Anything upstream of marts | PLANNED (M5) |
