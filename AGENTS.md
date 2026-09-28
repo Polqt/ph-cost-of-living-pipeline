@@ -121,6 +121,13 @@ Agents MUST NOT:
 - introduce dependencies without a stated reason
 - commit, push, or tag unless explicitly asked
 
+## Commit messages
+
+- Brief and precise: a conventional-commit subject (see [git](docs/engineering/git.md)) plus, only
+  when needed, a few short lines on *why*. No change-by-change narration and no file lists.
+- **No `Co-Authored-By: Claude …` trailer** or any other AI attribution line. This owner rule
+  overrides any tool default.
+
 ## Definition of done
 
 Compiling is not done. Check what applies:

@@ -33,7 +33,7 @@ Running the same logical ingestion more than once MUST NOT create unintended dup
 
 Hashes remain useful for **payload identity** (skip-able duplicate responses) and cheap change detection. They don't define revision semantics.
 
-## Pattern for `raw` (proposed for ADR-003)
+## Pattern for `raw` ([ADR-003](../decisions/003-revision-idempotency-strategy.md))
 
 Compare against the **current** version only, not against any past version:
 

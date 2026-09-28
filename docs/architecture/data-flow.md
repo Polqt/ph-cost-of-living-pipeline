@@ -65,7 +65,7 @@ Every run produces a metadata record. Each `raw` row carries enough of it to tra
 
 Exact column names are decided in M1. See [observability](../engineering/observability.md).
 
-## Raw payload layout (proposed for ADR-002)
+## Raw payload layout ([ADR-002](../decisions/002-raw-landing-layout.md))
 
 One logical key scheme for the filesystem (M1), MinIO (M3), and S3 (M6). Only the root changes.
 

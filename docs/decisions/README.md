@@ -57,9 +57,9 @@ Created when their milestone starts, not speculatively.
 
 | # | Decision | Milestone |
 |---|---|---|
-| 001 | PostgreSQL as initial warehouse (vs DuckDB) | M1 |
-| 002 | Raw preservation: landing zone layout and key naming (filesystem now, S3 API later) | M1 |
-| 003 | Revision and idempotency strategy in `raw` (hash-versioned append vs alternatives) | M1 |
+| [001](001-postgresql-initial-warehouse.md) | PostgreSQL as initial warehouse (vs DuckDB), Proposed | M1 |
+| [002](002-raw-landing-layout.md) | Raw preservation: landing zone layout and key naming (filesystem now, S3 API later), Proposed | M1 |
+| [003](003-revision-idempotency-strategy.md) | Revision and idempotency strategy in `raw` (current-version compare), Proposed | M1 |
 | 004 | Incremental strategy per dataset (full refresh vs watermark + lookback) | M1/M2 |
 | 005 | BSP exchange-rate series selection | M2 |
 | 006 | Orchestrator: Airflow vs Dagster vs scheduled CI | M3 |
