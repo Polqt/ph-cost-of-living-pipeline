@@ -2,10 +2,12 @@ import hashlib
 import json
 import logging
 import os
+import re
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote, urlsplit
 from uuid import UUID
 
 from phcol.core.errors import LandingError
@@ -14,6 +16,7 @@ log = logging.getLogger(__name__)
 
 MANIFEST = "manifest.json"
 MANIFEST_VERSION = 1
+_BUCKET_NAME = re.compile(r"(?=.{3,63}$)(?!\d+\.\d+\.\d+\.\d+$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])$")
 
 
 @dataclass(frozen=True)
@@ -25,14 +28,114 @@ class LandedFile:
     http: dict[str, Any] | None = None  # status, headers, fetched_at, elapsed_s for responses
 
 
-def run_folder(root: Path, source: str, dataset: str, run_id: UUID, started_at: datetime) -> Path:
-    return (
-        root
-        / f"source={source}"
-        / f"dataset={dataset}"
-        / f"extract_date={started_at:%Y-%m-%d}"
-        / f"run={started_at:%Y%m%dT%H%M%SZ}_{run_id}"
+def run_key(source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:
+    """Return the canonical POSIX key shared by filesystem and S3 landings."""
+    _validate_key_component(source, "source")
+    _validate_key_component(dataset, "dataset")
+    if started_at.utcoffset() is None:
+        raise ValueError("started_at must include a timezone")
+    started_utc = started_at.astimezone(UTC)
+    return "/".join(
+        (
+            f"source={source}",
+            f"dataset={dataset}",
+            f"extract_date={started_utc:%Y-%m-%d}",
+            f"run={started_utc:%Y%m%dT%H%M%SZ}_{run_id}",
+        )
     )
+
+
+def run_folder(root: Path, source: str, dataset: str, run_id: UUID, started_at: datetime) -> Path:
+    return root.joinpath(*run_key(source, dataset, run_id, started_at).split("/"))
+
+
+def object_key(run_key: str, name: str) -> str:
+    """Return a safe object key below a run prefix."""
+    _validate_key(run_key)
+    validate_object_name(name)
+    return f"{run_key}/{name}"
+
+
+def s3_uri(bucket: str, key: str) -> str:
+    """Format a canonical S3 URI without interpreting object keys as local paths."""
+    _validate_bucket_name(bucket)
+    _validate_key(key)
+    encoded_key = quote(key, safe="/=-._~")
+    return f"s3://{bucket}/{encoded_key}"
+
+
+def parse_s3_uri(uri: str) -> tuple[str, str]:
+    """Parse a canonical S3 URI into its bucket and decoded object key."""
+    try:
+        parsed = urlsplit(uri)
+        port = parsed.port
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"invalid S3 URI {uri!r}") from e
+    if parsed.scheme != "s3" or not parsed.path.startswith("/") or parsed.path == "/":
+        raise ValueError(f"invalid S3 URI {uri!r}")
+    if parsed.query or parsed.fragment or parsed.username or parsed.password or port:
+        raise ValueError(f"invalid S3 URI {uri!r}")
+    bucket = parsed.netloc
+    _validate_bucket_name(bucket)
+    try:
+        key = unquote(parsed.path[1:], errors="strict")
+    except UnicodeDecodeError as e:
+        raise ValueError(f"invalid S3 URI encoding {uri!r}") from e
+    _validate_key(key)
+    if s3_uri(bucket, key) != uri:
+        raise ValueError(f"non-canonical S3 URI {uri!r}")
+    return bucket, key
+
+
+def validate_object_name(name: object) -> str:
+    """Validate one portable landing filename, never a path or URI."""
+    if (
+        not isinstance(name, str)
+        or not name
+        or name in {".", "..", MANIFEST}
+        or "/" in name
+        or "\\" in name
+        or ":" in name
+        or any(not 32 < ord(character) < 127 for character in name)
+    ):
+        raise ValueError(f"invalid landed filename {name!r}")
+    return name
+
+
+def _validate_key_component(value: str, label: str) -> None:
+    if (
+        not isinstance(value, str)
+        or not value
+        or value in {".", ".."}
+        or "/" in value
+        or "\\" in value
+        or ":" in value
+        or any(not 32 < ord(character) < 127 for character in value)
+    ):
+        raise ValueError(f"invalid {label} key component {value!r}")
+
+
+def _validate_key(key: str) -> None:
+    if not isinstance(key, str) or not key or key.startswith("/") or key.endswith("/"):
+        raise ValueError(f"invalid object key {key!r}")
+    if (
+        any(part in {"", ".", ".."} for part in key.split("/"))
+        or "\\" in key
+        or ":" in key
+        or any(not 32 < ord(character) < 127 for character in key)
+    ):
+        raise ValueError(f"invalid object key {key!r}")
+
+
+def _validate_bucket_name(bucket: object) -> None:
+    if (
+        not isinstance(bucket, str)
+        or not _BUCKET_NAME.fullmatch(bucket)
+        or ".." in bucket
+        or ".-" in bucket
+        or "-." in bucket
+    ):
+        raise ValueError(f"invalid S3 bucket name {bucket!r}")
 
 
 def _write_once(path: Path, data: bytes) -> None:
@@ -60,6 +163,10 @@ class RunLanding:
         return cls(folder)
 
     def write(self, name: str, kind: str, data: bytes, http: dict[str, Any] | None = None) -> None:
+        try:
+            validate_object_name(name)
+        except ValueError as e:
+            raise LandingError(str(e)) from e
         try:
             _write_once(self.folder / name, data)
         except OSError as e:
@@ -109,9 +216,12 @@ def read_landed(folder: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
             raise LandingError(f"invalid manifest structure in {folder}")
         files: dict[str, bytes] = {}
         for entry in manifest["files"]:
-            name = entry["name"]
-            if Path(name).name != name:
-                raise LandingError(f"invalid landed filename {name!r}")
+            if not isinstance(entry, dict):
+                raise LandingError("invalid manifest file entry")
+            try:
+                name = validate_object_name(entry.get("name"))
+            except ValueError as e:
+                raise LandingError(str(e)) from e
             data = (folder / name).read_bytes()
             if hashlib.sha256(data).hexdigest() != entry["sha256"]:
                 raise LandingError(f"checksum mismatch for {name} in {folder}")
