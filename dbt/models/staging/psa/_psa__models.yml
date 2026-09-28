@@ -1,0 +1,67 @@
+version: 2
+
+models:
+  - name: stg_psa_cpi__observations
+    description: >
+      Current accepted observations from PSA CPI table 0012M4ACP22. Grain is one row per
+      source_table_id, geography_name, commodity_code, ref_year, and ref_period. Both monthly
+      observations and the separate Ave annual-average period are retained. CPI uses a 2018=100
+      base; indexes are non-additive. Explicit not_available observations keep a NULL value.
+    columns:
+      - name: source_table_id
+        description: Source table identity; part of the natural key and base/vintage identity.
+        data_tests: [not_null]
+      - name: cpi_base_year
+        description: Validated CPI base year for the selected source table.
+        data_tests: [not_null]
+      - name: geography_name
+        description: Source geography label, used as a key within source_table_id.
+        data_tests: [not_null]
+      - name: commodity_code
+        description: PSA commodity code; stable identity within the selected table.
+        data_tests: [not_null]
+      - name: commodity_name
+        description: PSA commodity label, an attribute rather than identity.
+        data_tests: [not_null]
+      - name: ref_year
+        description: PSA reference year.
+        data_tests: [not_null]
+      - name: ref_period
+        description: PSA month abbreviation or Ave for the annual average.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - Jan
+                  - Feb
+                  - Mar
+                  - Apr
+                  - May
+                  - Jun
+                  - Jul
+                  - Aug
+                  - Sep
+                  - Oct
+                  - Nov
+                  - Dec
+                  - Ave
+      - name: month_number
+        description: Calendar month number from 1 through 12; NULL for Ave.
+      - name: month_start_date
+        description: First calendar date of the month; NULL for Ave.
+      - name: cpi_value
+        description: Positive CPI index when available; NULL for not_available.
+      - name: value_status
+        description: available or not_available, preserving the source missingness contract.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [available, not_available]
+      - name: first_seen_run_id
+        description: M1B run that first observed this current version.
+        data_tests: [not_null]
+      - name: last_seen_run_id
+        description: Most recent M1B run that observed this unchanged current version.
+        data_tests: [not_null]

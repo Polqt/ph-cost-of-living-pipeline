@@ -70,6 +70,24 @@ Set up PostgreSQL, load the scoped PSA CPI series, and verify an idempotent reru
    uv run pytest -m "not live"
    ```
 
+## Build the monthly CPI mart
+
+After a successful ingest or replay, use the local environment variables from `.env` to build the
+current monthly CPI models in PostgreSQL:
+
+```powershell
+uv run --env-file .env dbt build --project-dir dbt --profiles-dir dbt --target dev
+```
+
+The dbt project reads `raw` and writes to target-scoped staging and marts schemas. The monthly fact
+contains Jan–Dec observations only; `Ave` is published separately in `fct_cpi_annual_average` at
+annual grain, without recalculating its value from monthly CPI. `not_available` rows stay present
+with a NULL CPI value and their status. YoY uses the exact same calendar month one year earlier and
+matches the same source table, geography, and commodity. It stays NULL when either comparison is
+missing or unavailable; current 2026 data has no 2025 baseline, so its YoY values are NULL. A dbt
+build must be rerun after ingest or replay for table-materialized marts to reflect accepted raw
+revisions and recompute YoY. No PSA request is made by dbt.
+
 ## Optional live smoke test
 
 The smoke test fetches PSA table metadata, then requests and validates one CPI cell. It makes two

@@ -1,0 +1,226 @@
+unit_tests:
+  - name: monthly_yoy_calculates_one_decimal_and_excludes_ave
+    description: A valid exact prior-year pair calculates one decimal; Ave has no monthly output.
+    model: fct_cpi_monthly
+    given:
+      - input: ref('stg_psa_cpi__observations')
+        rows:
+          - version_id: 1
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '0'
+            commodity_name: ALL ITEMS
+            ref_year: 2025
+            ref_period: Dec
+            month_number: 12
+            month_start_date: '2025-12-01'
+            cpi_value: 100
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000001
+            last_seen_run_id: 00000000-0000-0000-0000-000000000001
+          - version_id: 2
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '0'
+            commodity_name: ALL ITEMS
+            ref_year: 2026
+            ref_period: Dec
+            month_number: 12
+            month_start_date: '2026-12-01'
+            cpi_value: 110
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+          - version_id: 3
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '0'
+            commodity_name: ALL ITEMS
+            ref_year: 2026
+            ref_period: Ave
+            month_number: null
+            month_start_date: null
+            cpi_value: 105
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+      - input: ref('dim_month')
+        rows:
+          - {month_start_date: '2025-12-01'}
+          - {month_start_date: '2026-12-01'}
+    expect:
+      rows:
+        - ref_year: 2025
+          ref_period: Dec
+          month_start_date: '2025-12-01'
+          cpi_value: 100
+          value_status: available
+          prior_year_cpi_value: null
+          prior_year_value_status: null
+          yoy_inflation_pct: null
+        - ref_year: 2026
+          ref_period: Dec
+          month_start_date: '2026-12-01'
+          cpi_value: 110
+          value_status: available
+          prior_year_cpi_value: 100
+          prior_year_value_status: available
+          yoy_inflation_pct: 10.0
+
+  - name: monthly_yoy_is_null_without_an_exact_available_match
+    description: Missing, unavailable, wrong-source, and wrong-month comparisons remain NULL.
+    model: fct_cpi_monthly
+    given:
+      - input: ref('stg_psa_cpi__observations')
+        rows:
+          - version_id: 1
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '0'
+            commodity_name: ALL ITEMS
+            ref_year: 2026
+            ref_period: Jan
+            month_number: 1
+            month_start_date: '2026-01-01'
+            cpi_value: 115
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+          - version_id: 2
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '1'
+            commodity_name: FOOD
+            ref_year: 2025
+            ref_period: Feb
+            month_number: 2
+            month_start_date: '2025-02-01'
+            cpi_value: null
+            value_status: not_available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000001
+            last_seen_run_id: 00000000-0000-0000-0000-000000000001
+          - version_id: 3
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '1'
+            commodity_name: FOOD
+            ref_year: 2026
+            ref_period: Feb
+            month_number: 2
+            month_start_date: '2026-02-01'
+            cpi_value: 115
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+          - version_id: 4
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '2'
+            commodity_name: HOUSING
+            ref_year: 2025
+            ref_period: Mar
+            month_number: 3
+            month_start_date: '2025-03-01'
+            cpi_value: 100
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000001
+            last_seen_run_id: 00000000-0000-0000-0000-000000000001
+          - version_id: 5
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '2'
+            commodity_name: HOUSING
+            ref_year: 2026
+            ref_period: Mar
+            month_number: 3
+            month_start_date: '2026-03-01'
+            cpi_value: null
+            value_status: not_available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+          - version_id: 6
+            source_table_id: OTHER_TABLE
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '3'
+            commodity_name: TRANSPORT
+            ref_year: 2025
+            ref_period: Dec
+            month_number: 12
+            month_start_date: '2025-12-01'
+            cpi_value: 100
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000001
+            last_seen_run_id: 00000000-0000-0000-0000-000000000001
+          - version_id: 7
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '3'
+            commodity_name: TRANSPORT
+            ref_year: 2026
+            ref_period: Dec
+            month_number: 12
+            month_start_date: '2026-12-01'
+            cpi_value: 110
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+          - version_id: 8
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '4'
+            commodity_name: EDUCATION
+            ref_year: 2025
+            ref_period: Aug
+            month_number: 8
+            month_start_date: '2025-08-01'
+            cpi_value: 100
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000001
+            last_seen_run_id: 00000000-0000-0000-0000-000000000001
+          - version_id: 9
+            source_table_id: 0012M4ACP22
+            cpi_base_year: 2018
+            geography_name: PHILIPPINES
+            commodity_code: '4'
+            commodity_name: EDUCATION
+            ref_year: 2026
+            ref_period: Jul
+            month_number: 7
+            month_start_date: '2026-07-01'
+            cpi_value: 110
+            value_status: available
+            first_seen_run_id: 00000000-0000-0000-0000-000000000002
+            last_seen_run_id: 00000000-0000-0000-0000-000000000002
+      - input: ref('dim_month')
+        rows:
+          - {month_start_date: '2025-02-01'}
+          - {month_start_date: '2025-03-01'}
+          - {month_start_date: '2025-08-01'}
+          - {month_start_date: '2025-12-01'}
+          - {month_start_date: '2026-01-01'}
+          - {month_start_date: '2026-02-01'}
+          - {month_start_date: '2026-03-01'}
+          - {month_start_date: '2026-07-01'}
+          - {month_start_date: '2026-12-01'}
+    expect:
+      rows:
+        - {ref_year: 2026, ref_period: Jan, month_start_date: '2026-01-01', yoy_inflation_pct: null}
+        - {ref_year: 2025, ref_period: Feb, month_start_date: '2025-02-01', yoy_inflation_pct: null}
+        - {ref_year: 2026, ref_period: Feb, month_start_date: '2026-02-01', yoy_inflation_pct: null}
+        - {ref_year: 2025, ref_period: Mar, month_start_date: '2025-03-01', yoy_inflation_pct: null}
+        - {ref_year: 2026, ref_period: Mar, month_start_date: '2026-03-01', yoy_inflation_pct: null}
+        - {ref_year: 2025, ref_period: Dec, month_start_date: '2025-12-01', yoy_inflation_pct: null}
+        - {ref_year: 2026, ref_period: Dec, month_start_date: '2026-12-01', yoy_inflation_pct: null}
+        - {ref_year: 2025, ref_period: Aug, month_start_date: '2025-08-01', yoy_inflation_pct: null}
+        - {ref_year: 2026, ref_period: Jul, month_start_date: '2026-07-01', yoy_inflation_pct: null}

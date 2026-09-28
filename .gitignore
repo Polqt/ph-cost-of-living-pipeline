@@ -16,6 +16,11 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+/dbt/target/
+/dbt/dbt_packages/
+/dbt/logs/
+/dbt/.user.yml
+/commands/
 
 # Local raw payloads / landing zone — never committed
 /data/

@@ -1,0 +1,38 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: >
+      M1B source-fidelity tables. Python owns writes; dbt reads them without mutation.
+    tables:
+      - name: psa_cpi_observation_version
+        description: >
+          Version history for PSA CPI 2018=100 table 0012M4ACP22. Its business key is
+          source_table_id, geography_name, commodity_code, ref_year, and ref_period.
+          Current observations have superseded_by_run_id IS NULL. Ave is an annual-average
+          source period, not a month. A previously available value that changes to not_available
+          is quarantined by M1B, leaving the prior accepted version current.
+        columns:
+          - name: version_id
+            description: Surrogate identifier for a stored source observation version.
+          - name: source_table_id
+            description: PSA table identity; fixes CPI base and geography-code vintage.
+          - name: geography_name
+            description: Source geography label used as identity within source_table_id.
+          - name: commodity_code
+            description: Stable source commodity code within this table; identity, unlike its name.
+          - name: ref_year
+            description: PSA reference year label parsed as a small integer.
+          - name: ref_period
+            description: Jan through Dec for months, or Ave for the annual average.
+          - name: value
+            description: Positive numeric CPI value when available; NULL otherwise.
+          - name: value_status
+            description: available or not_available; not_available values are preserved as NULL.
+          - name: first_seen_run_id
+            description: Ingestion run that first observed this version.
+          - name: last_seen_run_id
+            description: Most recent successful run that observed this unchanged version.
+          - name: superseded_by_run_id
+            description: Run that replaced this version; NULL identifies the accepted current version.

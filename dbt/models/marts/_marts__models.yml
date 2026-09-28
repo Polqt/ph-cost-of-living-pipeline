@@ -1,0 +1,165 @@
+version: 2
+
+models:
+  - name: dim_month
+    description: >
+      Calendar month dimension covering the observed CPI monthly date span. Grain is one row per
+      month_start_date; annual Ave observations do not create calendar months.
+    columns:
+      - name: month_start_date
+        description: First day of the calendar month; natural key.
+        data_tests:
+          - not_null
+          - unique
+      - name: year_number
+        description: Calendar year for the month.
+        data_tests: [not_null]
+      - name: month_number
+        description: Calendar month number.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      - name: month_name
+        description: English month name.
+        data_tests: [not_null]
+      - name: quarter_number
+        description: Calendar quarter from 1 through 4.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4]
+      - name: month_end_date
+        description: Last calendar date of the month.
+        data_tests: [not_null]
+
+  - name: fct_cpi_monthly
+    description: >
+      Current monthly PSA CPI values for the 2018=100 new-geography table. Grain is one row per
+      source_table_id, geography_name, commodity_code, and month_start_date. CPI is a non-additive
+      index. Ave annual averages are excluded; unavailable values remain NULL with their status.
+      Accepted raw revisions appear after a full dbt build. YoY is the one-decimal percentage change
+      from the exact same month one calendar year earlier, matched on source table, geography, and
+      commodity. It is NULL without valid CPI in both periods; the current 2026-only raw scope has
+      no 2025 comparison baseline.
+    columns:
+      - name: source_table_id
+        description: Source table identity, including CPI base and geography vintage.
+        data_tests: [not_null]
+      - name: cpi_base_year
+        description: CPI base year from the validated source table identity.
+        data_tests: [not_null]
+      - name: geography_name
+        description: PSA source geography label.
+        data_tests: [not_null]
+      - name: commodity_code
+        description: PSA commodity code and component of the fact grain.
+        data_tests: [not_null]
+      - name: commodity_name
+        description: PSA commodity name; descriptive and non-key.
+        data_tests: [not_null]
+      - name: ref_year
+        description: PSA reference year.
+        data_tests: [not_null]
+      - name: ref_period
+        description: PSA month abbreviation; Ave is excluded from this monthly fact.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - Jan
+                  - Feb
+                  - Mar
+                  - Apr
+                  - May
+                  - Jun
+                  - Jul
+                  - Aug
+                  - Sep
+                  - Oct
+                  - Nov
+                  - Dec
+      - name: month_start_date
+        description: First day of the CPI reference month.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_month')
+                field: month_start_date
+      - name: cpi_value
+        description: CPI index on the 2018=100 base; non-additive and nullable when unavailable.
+      - name: value_status
+        description: Source availability status; unavailable is not zero.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [available, not_available]
+      - name: prior_year_cpi_value
+        description: CPI for the same source table, geography, commodity, and month one year earlier; NULL if absent or unavailable.
+      - name: prior_year_value_status
+        description: Availability status of the exact prior-year comparison row; NULL if the row is absent.
+      - name: yoy_inflation_pct
+        description: >
+          Year-over-year inflation in percent, rounded to one decimal using numeric arithmetic.
+          NULL when either month's CPI is missing, unavailable, or not positive. It is a derived
+          non-additive rate and remains NULL for the 2026-only source scope until a 2025 baseline
+          is separately approved and loaded.
+      - name: first_seen_run_id
+        description: M1B run that first observed the accepted version.
+        data_tests: [not_null]
+      - name: last_seen_run_id
+        description: Most recent M1B run that observed the unchanged accepted version.
+        data_tests: [not_null]
+
+  - name: fct_cpi_annual_average
+    description: >
+      PSA-published annual-average CPI values from the distinct Ave source period. Grain is one row
+      per source_table_id, geography_name, commodity_code, and ref_year. Values are retained as
+      published and are not recomputed from monthly observations. CPI is non-additive; unavailable
+      values remain NULL with their status. Accepted raw revisions appear after a full dbt build.
+    columns:
+      - name: source_table_id
+        description: Source table identity, including CPI base and geography vintage.
+        data_tests: [not_null]
+      - name: cpi_base_year
+        description: CPI base year from the validated source table identity.
+        data_tests: [not_null]
+      - name: geography_name
+        description: PSA source geography label and part of the annual natural key.
+        data_tests: [not_null]
+      - name: commodity_code
+        description: PSA commodity code and part of the annual natural key.
+        data_tests: [not_null]
+      - name: commodity_name
+        description: PSA commodity name; descriptive and non-key.
+        data_tests: [not_null]
+      - name: ref_year
+        description: PSA reference year for the published annual average.
+        data_tests: [not_null]
+      - name: ref_period
+        description: Always Ave; annual average is a distinct period, not a month.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [Ave]
+      - name: cpi_value
+        description: Source-published annual-average CPI index on the 2018=100 base; non-additive and nullable when unavailable.
+      - name: value_status
+        description: Source availability status; unavailable is not zero.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [available, not_available]
+      - name: first_seen_run_id
+        description: M1B run that first observed the accepted version.
+        data_tests: [not_null]
+      - name: last_seen_run_id
+        description: Most recent M1B run that observed the unchanged accepted version.
+        data_tests: [not_null]
