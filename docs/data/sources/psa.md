@@ -195,4 +195,11 @@ Checked in this order on every run. Any failure **fails the run** unless marked 
 | — | Out-of-scope labels appearing in metadata (new province, new commodity) | WARN only; the scope is explicit |
 | — | Empty response for a non-empty selection | Covered by #8 → FAIL |
 
+**Implemented (M1B ticket 05):** `phcol.psa.cpi`, `CONTRACT_VERSION = 1`, recorded in every run's
+manifest. The out-of-scope baseline for check "—" (warn only) is `src/phcol/psa/cpi_known_labels.json`
+(120 geography names, 354 commodity codes, from the verified M1A metadata). Update it together with
+`CONTRACT_VERSION` after reviewing a PSA change. Rule ids appear in `ContractViolation` messages
+(`variables`, `title`, `unique_labels`, `year_labels`, `period_labels`, `scope_labels`, `columns`,
+`row_count`, `malformed_json`, …). Check 9 (non-numeric value) still fails the run until ticket 08 adds quarantine.
+
 Types: value parsed as `Decimal` and compared **numerically** (`Decimal("97.200000000000") == Decimal("97.2")`), so padding drift (hazard 6) is never a revision (see [idempotency](../../pipelines/idempotency.md)). `".."` → `NULL` value with `value_status = 'not_available'`. It is never a zero.

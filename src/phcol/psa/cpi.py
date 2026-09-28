@@ -1,8 +1,10 @@
+import functools
 import itertools
 import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from importlib.resources import files
 from typing import Any
 
 from phcol.core.errors import ContractViolation, InvalidRequest
@@ -14,6 +16,9 @@ TABLE_FILE = f"{SOURCE_TABLE_ID}.px"
 TITLE_MARK = "2018=100"
 
 GEO, COMMODITY, YEAR, PERIOD = "Geolocation", "Commodity Description", "Year", "Period"
+VARIABLES = (GEO, COMMODITY, YEAR, PERIOD)
+DIMENSION, TIME, CONTENTS = "d", "t", "c"  # PXWeb json column types
+CONTRACT_VERSION = 1  # bump when the contract or cpi_known_labels.json changes
 
 # M1 scope (psa.md "M1 scope selection"): national + region-level, all items + divisions.
 GEOGRAPHIES = (
@@ -68,12 +73,15 @@ def geography_name(label: str) -> str:
     return label.lstrip(".").strip()
 
 
+COMMODITY_LABEL = re.compile(r"(?P<code>\d+(?:\.\d+)*) - (?P<name>.+)")
+
+
 def split_commodity(label: str) -> tuple[str, str]:
     """'01.1.1.12 - Rice' -> ('01.1.1.12', 'Rice')."""
-    code, sep, name = label.partition(" - ")
-    if not sep or not code:
+    match = COMMODITY_LABEL.fullmatch(label)
+    if not match:
         raise ContractViolation("commodity_label", f"cannot parse commodity label {label!r}")
-    return code, name
+    return match["code"], match["name"]
 
 
 @dataclass(frozen=True)
@@ -87,6 +95,7 @@ class ResolvedTable:
     year_codes: dict[str, str]  # year label -> positional code
     period_codes: dict[str, str]  # period label -> positional code
     labels: dict[str, dict[str, str]]  # variable -> positional code -> raw label (all values)
+    warnings: tuple[str, ...]  # out-of-scope labels not in the verified contract list (non-fatal)
 
 
 def decode_json(payload: bytes, what: str) -> Any:
@@ -97,6 +106,7 @@ def decode_json(payload: bytes, what: str) -> Any:
 
 
 def resolve_metadata(payload: bytes) -> ResolvedTable:
+    """Enforce the metadata contract (psa.md "Source contract", checks 1-5) and map labels."""
     meta = decode_json(payload, "table metadata")
     try:
         variables = {
@@ -104,21 +114,60 @@ def resolve_metadata(payload: bytes) -> ResolvedTable:
             for v in meta["variables"]
         }
         title = str(meta["title"])
+        duplicated_codes = [
+            v["code"] for v in meta["variables"] if len(set(v["values"])) != len(v["values"])
+        ]
     except (KeyError, TypeError, ValueError) as e:
         raise ContractViolation("metadata_shape", f"unexpected metadata structure: {e}") from None
-    for code in (GEO, COMMODITY, YEAR, PERIOD):
-        if code not in variables:
-            raise ContractViolation(
-                "variables", f"variable {code!r} missing; got {sorted(variables)}"
-            )
+    if duplicated_codes:
+        raise ContractViolation(
+            "unique_codes", f"duplicate positional codes in variables {duplicated_codes}"
+        )
+    if set(variables) != set(VARIABLES):
+        # Missing, renamed or ADDITIONAL variables all change the grain.
+        raise ContractViolation(
+            "variables", f"expected variables {list(VARIABLES)}, got {list(variables)}"
+        )
+    if TITLE_MARK not in title:
+        raise ContractViolation("title", f"title lacks {TITLE_MARK!r} (rebase?): {title!r}")
 
-    by_name = {geography_name(label): pos for pos, label in variables[GEO].items()}
-    by_commodity = {split_commodity(label)[0]: pos for pos, label in variables[COMMODITY].items()}
+    names = [geography_name(label) for label in variables[GEO].values()]
+    codes = [split_commodity(label)[0] for label in variables[COMMODITY].values()]
+    duplicates = sorted(
+        {x for x in names if names.count(x) > 1} | {x for x in codes if codes.count(x) > 1}
+    )
+    if duplicates:
+        raise ContractViolation(
+            "unique_labels", f"duplicate geography/commodity labels: {duplicates}"
+        )
+    bad_years = [y for y in variables[YEAR].values() if not re.fullmatch(r"\d{4}", y)]
+    if bad_years:
+        raise ContractViolation("year_labels", f"non 4-digit year labels: {bad_years}")
+    if sorted(variables[PERIOD].values()) != sorted(PERIODS):
+        raise ContractViolation(
+            "period_labels",
+            f"expected periods {list(PERIODS)}, got {list(variables[PERIOD].values())}",
+        )
+
+    by_name = dict(zip(names, variables[GEO], strict=True))
+    by_commodity = dict(zip(codes, variables[COMMODITY], strict=True))
     missing = [g for g in GEOGRAPHIES if g not in by_name] + [
         c for c in COMMODITY_CODES if c not in by_commodity
     ]
     if missing:
         raise ContractViolation("scope_labels", f"in-scope labels missing from metadata: {missing}")
+
+    known = _known_labels()
+    warnings = [
+        f"new geography label (out of scope): {n!r}"
+        for n in names
+        if n not in known["geography_names"]
+    ]
+    warnings += [
+        f"new commodity code (out of scope): {c!r}"
+        for c in codes
+        if c not in known["commodity_codes"]
+    ]
 
     return ResolvedTable(
         title=title,
@@ -128,7 +177,15 @@ def resolve_metadata(payload: bytes) -> ResolvedTable:
         year_codes={label: pos for pos, label in variables[YEAR].items()},
         period_codes={label: pos for pos, label in variables[PERIOD].items()},
         labels=variables,
+        warnings=tuple(warnings),
     )
+
+
+# Static package data (verified contract baseline), read once per process.
+@functools.cache
+def _known_labels() -> dict[str, frozenset[str]]:
+    data = json.loads(files("phcol.psa").joinpath("cpi_known_labels.json").read_text("utf-8"))
+    return {k: frozenset(data[k]) for k in ("geography_names", "commodity_codes")}
 
 
 def _query_body(
@@ -207,9 +264,16 @@ def parse_part(payload: bytes, plan: QueryPlan, table: ResolvedTable) -> list[Ob
     """Validate one data response against its plan and normalize every cell."""
     doc = decode_json(payload, "data response")
     try:
+        columns = [(c["code"], c["type"]) for c in doc["columns"]]
         rows = [(r["key"], r["values"]) for r in doc["data"]]
     except (KeyError, TypeError) as e:
         raise ContractViolation("data_shape", f"unexpected data structure: {e}") from None
+    dimensions = [code for code, kind in columns if kind in (DIMENSION, TIME)]
+    contents = [code for code, kind in columns if kind == CONTENTS]
+    if dimensions != list(VARIABLES) or len(contents) != 1:
+        raise ContractViolation(
+            "columns", f"expected dimensions {list(VARIABLES)} + 1 contents column, got {columns}"
+        )
     if len(rows) != len(plan.cells):
         # PXWeb answers invalid selections with 200 + empty/partial data (psa.md hazard 3).
         raise ContractViolation("row_count", f"expected {len(plan.cells)} cells, got {len(rows)}")

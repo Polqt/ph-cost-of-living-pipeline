@@ -33,6 +33,7 @@ class FakePxWeb:
         self.listing = (FIXTURES / "2018NEW_listing.json").read_bytes()
         self.metadata = (FIXTURES / "0012M4ACP22_metadata.json").read_bytes()
         self.values: dict[Key, str] = {}
+        self.data_override: bytes | None = None  # served verbatim for every data POST
         self.requests: list[httpx.Request] = []
         self._columns = json.loads(
             (FIXTURES / "0012M4ACP22_data_sample.json").read_bytes().decode("utf-8-sig")
@@ -49,7 +50,12 @@ class FakePxWeb:
         if request.method == "GET" and path == TABLE_PATH:
             return httpx.Response(200, content=self.metadata, headers=_json_headers())
         if request.method == "POST" and path == TABLE_PATH:
-            return httpx.Response(200, content=self._data(request.content), headers=_json_headers())
+            body = (
+                self.data_override
+                if self.data_override is not None
+                else self._data(request.content)
+            )
+            return httpx.Response(200, content=body, headers=_json_headers())
         return httpx.Response(404, content=b"<html>404 - File or directory not found.</html>")
 
     def _data(self, body: bytes) -> bytes:

@@ -89,6 +89,8 @@ def _extract(
     metadata = source.get(TABLE_PATH)
     land("metadata.json", "metadata", metadata)
     table = cpi.resolve_metadata(metadata.body)
+    for warning in table.warnings:
+        log.warning("contract_warning", extra={"detail": warning})
     years = cpi.years_in_scope(table.years, start, end)
 
     for i, plan in enumerate(cpi.plan_queries(table, years), start=1):
@@ -100,6 +102,7 @@ def _extract(
         source=SOURCE,
         dataset=cpi.DATASET,
         source_table_id=cpi.SOURCE_TABLE_ID,
+        contract_version=cpi.CONTRACT_VERSION,
         requested_start=start,
         requested_end=end,
         resolved_years=[int(y) for y in years],
