@@ -11,6 +11,35 @@ loads it into a warehouse, and models it with dbt for analysis. **Current status
 The Python project, local PostgreSQL, migrations, and CI exist; PSA ingestion is being built
 (tickets in `.scratch/m1b-psa-cpi-ingestion/`). See [docs/project/overview.md](docs/project/overview.md).
 
+## Repository structure
+
+```text
+src/phcol/            # the one Python package (CLI: `phcol`)
+  cli.py              #   entry point: argument parsing, exit codes; no business logic
+  core/               #   cross-cutting: settings (env), JSON logging, error taxonomy
+  db/                 #   PostgreSQL: connection, migration runner, raw-layer writes; sql/ = numbered migrations
+  psa/                #   PSA OpenSTAT only: HTTP client, CPI dataset scope/contract/parsing (pure)
+  pipeline/           #   orchestration (ingest/replay) and raw landing (files + manifest)
+tests/
+  unit/               #   no network, no DB (pure functions, fixtures, CLI arg handling)
+  integration/        #   real PostgreSQL (auto-marked `integration`); network faked
+  support/            #   test doubles (e.g. fake PXWeb server)
+  fixtures/<source>/  #   byte-exact captured source payloads — TEST FIXTURES, never raw data
+docs/                 # project, architecture, data, pipelines, engineering, decisions, runbooks
+.scratch/<feature>/   # local issue tracker: spec + one file per ticket
+```
+
+Placement rules:
+
+- New code goes in the folder that owns its responsibility. Don't add a folder for one file unless it
+  is a clear new responsibility.
+- Source-specific code lives in its source package (`psa/`). There is **no** generic `sources/` or
+  connector framework. A second source (BSP) gets its own package, and shared code is extracted
+  only when real duplication appears.
+- `pipeline/` may import from every other package; `core/`, `db/`, and `psa/` must not import from
+  `pipeline/` or `cli.py`.
+- Tests mirror behavior areas, not modules one-to-one.
+
 ## Workflow
 
 UNDERSTAND → INSPECT → PLAN → IMPLEMENT → TEST → REVIEW → DOCUMENT

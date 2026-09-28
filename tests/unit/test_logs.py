@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-from phcol.logs import configure_logging, log_context
+from phcol.core.logs import configure_logging, log_context
 
 
 def test_log_line_is_json_carrying_run_context(capsys: pytest.CaptureFixture[str]) -> None:

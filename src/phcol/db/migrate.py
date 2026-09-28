@@ -1,9 +1,9 @@
-"""Apply numbered SQL files in `phcol/sql/`, each once, tracked in raw.schema_migration."""
+"""Apply numbered SQL files in `phcol/db/sql/`, each once, tracked in raw.schema_migration."""
 
 import logging
 from importlib.resources import files
 
-from phcol.db import connect
+from phcol.db.connection import connect
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS raw.schema_migration (
 def migrate(database_url: str) -> list[str]:
     """Apply pending migrations; return the versions applied by this call."""
     scripts = sorted(
-        (f for f in files("phcol").joinpath("sql").iterdir() if f.name.endswith(".sql")),
+        (f for f in files("phcol.db").joinpath("sql").iterdir() if f.name.endswith(".sql")),
         key=lambda f: f.name,
     )
     applied_now: list[str] = []

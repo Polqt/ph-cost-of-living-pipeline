@@ -116,36 +116,23 @@ warehouse unchanged, and a rerun always recovers.
 
 The owner explicitly requested file structure, so it is included here despite the template's default.
 
+> **Updated after ticket 01 at the owner's request:** modules are grouped into responsibility
+> subpackages. The authoritative tree and placement rules are in `AGENTS.md` § Repository structure.
+
 ```text
-pyproject.toml            # uv project: phcol package, ruff/mypy/pytest config
-uv.lock
-docker-compose.yml        # postgres only
-.env.example
 src/phcol/
-    cli.py                # argparse: migrate | ingest | replay; exit codes
-    settings.py           # pydantic-settings: DATABASE_URL, LANDING_ROOT
-    errors.py             # error taxonomy (below)
-    logs.py               # structured logging setup (stdlib only)
-    http.py               # httpx client factory, pacing, retry/classification
-    landing.py            # run folder, atomic file writes, manifest
-    psa_cpi.py            # dataset scope constant + contract + request planning + parsing/normalization (pure)
-    load.py               # PostgreSQL: run rows, payload rows, revision algorithm, quarantine (one tx)
-    ingest.py             # ingest() and replay(): wires the above; the only orchestration
-    migrate.py            # applies numbered SQL files, tracked in raw.schema_migration
-    sql/001_raw_schema.sql
-tests/
-    fixtures/psa/…        # existing M1A fixtures (unchanged)
-    fake_pxweb.py         # test double serving the verified PXWeb shapes (see Testing)
-    test_psa_cpi.py       # contract / planning / parsing on real fixtures
-    test_http.py
-    test_landing.py
-    test_ingest_integration.py
+    cli.py                 # argparse: migrate | ingest | replay; exit codes
+    core/  settings.py logs.py errors.py
+    db/    connection.py migrate.py load.py sql/NNN_*.sql
+    psa/   client.py (OpenSTAT HTTP)  cpi.py (scope, contract, planning, parsing: pure)
+    pipeline/  ingest.py (ingest/replay orchestration)  landing.py (files + manifest)
+tests/  unit/  integration/  support/fake_pxweb.py  fixtures/psa/
 .github/workflows/ci.yml
 docs/decisions/001-…md, 002-…md, 003-…md
 docs/runbooks/local-development.md, source-schema-change.md
 ```
 
-- **One package, flat modules.** No `sources/`, `connectors/`, base classes, or registries. `psa_cpi.py` may split into `psa_cpi_contract.py` / `psa_cpi_parse.py` if it passes ~400 lines. Not before.
+- **One package, responsibility subpackages.** No generic `sources/`, `connectors/`, base classes, or registries. `psa/cpi.py` may split into contract and parse modules if it passes ~400 lines. Not before.
 - **Dependencies:** runtime `httpx`, `psycopg[binary]` (v3), `pydantic-settings`; dev `pytest`, `ruff`, `mypy`. No tenacity (the retry loop is ~30 lines), no ORM, no Polars (~33k cells of JSON don't need a dataframe), no migration framework.
 - **Dataset scope** is one module-level constant in `psa_cpi.py`:
   - `dataset = "psa_cpi_2018_newgeo"`

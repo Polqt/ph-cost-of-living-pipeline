@@ -37,7 +37,8 @@ Exact Ruff rule set and mypy flags are configured in `pyproject.toml` in M1.
 
 ## Layout
 
-`src/` layout, one package `phcol`, flat modules (no `sources/`/`connectors/` hierarchy). CLI entry
-point `phcol` (`phcol.cli:main`). SQL migrations ship inside the package (`phcol/sql/NNN_name.sql`).
-Tests are flat under `tests/`, one file per behavior area. Ruff and mypy (strict) config live in
-`pyproject.toml`.
+`src/` layout, one package `phcol`, organized into responsibility subpackages (`core`, `db`, `psa`,
+`pipeline`). Tests are split into `unit/`, `integration/`, and `support/`. The full tree and the placement
+rules live in [AGENTS.md](../../AGENTS.md#repository-structure). CLI entry point `phcol`
+(`phcol.cli:main`). SQL migrations ship inside the package (`phcol/db/sql/NNN_name.sql`). Ruff and
+mypy (strict) config live in `pyproject.toml`.

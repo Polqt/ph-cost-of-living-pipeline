@@ -5,9 +5,9 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from phcol.logs import configure_logging
-from phcol.migrate import migrate
-from phcol.settings import SettingsError, load_settings
+from phcol.core.logs import configure_logging
+from phcol.core.settings import SettingsError, load_settings
+from phcol.db.migrate import migrate
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 
