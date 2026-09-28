@@ -10,8 +10,24 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
 
 # Local raw payloads / landing zone — never committed
 /data/
 
+# Local issue tracker (specs, tickets) — kept on the owner's machine only
+.scratch/
+
+# Tooling / editors / OS
+.claude/settings.local.json
+.idea/
+.vscode/
+*.log
+*.tmp
 .DS_Store
+Thumbs.db

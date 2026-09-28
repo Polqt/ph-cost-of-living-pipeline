@@ -26,7 +26,7 @@ tests/
   support/            #   test doubles (e.g. fake PXWeb server)
   fixtures/<source>/  #   byte-exact captured source payloads — TEST FIXTURES, never raw data
 docs/                 # project, architecture, data, pipelines, engineering, decisions, runbooks
-.scratch/<feature>/   # local issue tracker: spec + one file per ticket
+.scratch/<feature>/   # local issue tracker: spec + one file per ticket (git-ignored, local only)
 ```
 
 Placement rules:
