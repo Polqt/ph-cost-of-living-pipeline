@@ -47,6 +47,16 @@ Title (it **changes monthly**, so never use it as an identifier):
 - **Coverage:** Jan 2018 – Aug 2026 (latest published at time of check). NIR has values from Jan 2018, meaning PSA recompiled history under the new geography.
 - Json-format rows are `{"key":[geo,commodity,year,period],"values":["…"]}` (positional codes). The body starts with a UTF-8 BOM.
 
+### Geography codes (PSGC)
+
+PSA maintains the **Philippine Standard Geographic Code (PSGC)**, the official geographic
+classification. The CPI table does **not** carry PSGC: geography comes only as indented names
+(VERIFIED, metadata fixture). PSGC must therefore come from a separate mapping of source geography
+name → PSGC code, per geo-code vintage. It belongs in `dim_geography` (M2), and raw keeps the
+source name as identity. NEEDS INVESTIGATION before M2: an official, machine-readable PSGC
+publication (psa.gov.ph pages sit behind a Cloudflare challenge for non-browser clients), and how
+aggregates without a PSGC (AONCR) are represented.
+
 ### Identity hazards (all observed)
 
 1. **Positional codes are not identifiers.** Between the old- and new-geo tables, 61 of 118 shared geography labels have different codes. NIR is code `115`, appended at the end rather than in hierarchy order.
@@ -135,8 +145,12 @@ For national all items, 2025–2026 (20 months), published YoY = `round((CPI_t /
 
 - **Geography:** `PHILIPPINES` + the 19 region-level entries (NCR, AONCR aggregate, 16 regions + BARMM, NIR).
 - **Commodity:** `0 - ALL ITEMS` + the 13 divisions (`01`…`13`).
-- **Time:** all available years, all 13 periods.
-- **Volume:** 20 × 14 × 9 years × 13 ≈ 33k cells per full snapshot.
+- **Time:** **2026 onward only** (owner decision, M1B, 2026-09-28), all 13 periods. Earlier years
+  are out of scope, and a `start` before 2026 is rejected.
+  Consequence: computing 2026 YoY inflation needs 2025 CPI, so the planned published-vs-computed
+  reconciliation (M2) cannot cover 2026 months unless 2025 is brought back into scope.
+  Published YoY (table `0012M4ACP23`) is unaffected.
+- **Volume:** 20 × 14 × 13 = 3,640 cells per year (live-verified for 2026).
 
 Why not national only (A): same code path, since geography is just a filter. National only would hide the hardest real problem (NIR, label-based geography identity) and give up a stated use case.
 Why not everything (B+): provinces/cities and 340 sub-divisions multiply volume ~25× and increase `..` gaps without introducing a new engineering concept. They can be added by widening the selection.

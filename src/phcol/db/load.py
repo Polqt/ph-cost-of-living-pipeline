@@ -1,10 +1,3 @@
-"""Raw-layer writes. Transaction boundaries (spec "Transaction boundaries"):
-
-T0 start_run     autocommit, before any network call: crashed runs stay visible as 'running'.
-T1 load_snapshot one transaction for the whole database effect of a run.
-T2 fail_run      separate connection after T1 rolled back (or never started).
-"""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime

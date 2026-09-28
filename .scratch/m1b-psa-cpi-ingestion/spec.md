@@ -286,10 +286,10 @@ For each business key in the snapshot (temp table `s`) versus the current versio
 
 ### Backfill behavior
 
-- `ingest --dataset psa_cpi_2018_newgeo [--start YYYY-MM] [--end YYYY-MM]`. Omitted bounds mean the table's full coverage. That is the normal scheduled mode, per the "full scoped snapshot" decision in `docs/pipelines/incremental-loading.md`.
+- `ingest --dataset psa_cpi_2018_newgeo [--start YYYY-MM] [--end YYYY-MM]`. Omitted bounds mean 2026 (the scope floor, owner decision 2026-09-28) through the latest year. That is the normal scheduled mode, per the "full scoped snapshot" decision in `docs/pipelines/incremental-loading.md`.
 - The range is expanded to whole years. The expansion is logged and stored on the run (`resolved_years`).
-- `start` before 2018 → exit 2 with a message naming the backcast tables. Future `end` → clamped.
-- Full scope ≈ 9 years × 4 chunks = 36 data requests plus 2 GETs, about 40 s with pacing.
+- `start` before 2026 (scope floor) → rejected with `invalid_request`. Future `end` → clamped.
+- Full scope for 2026 = 4 data requests plus 2 GETs, about 8 s with pacing (live-verified).
 
 ### Error taxonomy (`errors.py`)
 
@@ -396,7 +396,7 @@ No other seams: no fake database, no mocking of `load.py` or `landing.py`.
 | Concurrent runs | ingest in 2 threads | both succeed; one current version per key (index holds) |
 | One-current-version invariant | SQL | direct insert of a second current row violates the unique index |
 | Backfill overlap | ingest (2018–2020, 2019–2026) | no duplicates; resolved_years stored |
-| start < 2018 / start > end / bad format | CLI | exit 2; no run row; no network |
+| start < 2026 / start > end / bad format | CLI | exit 2; no run row; no network |
 | Replay | replay into empty DB | same version set as the original run |
 
 ### Test infrastructure

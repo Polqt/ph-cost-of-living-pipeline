@@ -1,10 +1,3 @@
-"""ingest(dataset, start, end): the one application entry point for scheduled runs and backfills.
-
-extract -> land (manifest last) -> read back from disk -> validate/normalize -> one DB transaction.
-Loading always reads the landed files, never in-memory responses, so the landing alone is
-proven sufficient to rebuild raw on every run.
-"""
-
 import logging
 import time
 from collections.abc import Callable
@@ -96,7 +89,7 @@ def _extract(
     metadata = source.get(TABLE_PATH)
     land("metadata.json", "metadata", metadata)
     table = cpi.resolve_metadata(metadata.body)
-    years = _years_in_range(table.years, start, end)
+    years = cpi.years_in_scope(table.years, start, end)
 
     for i, plan in enumerate(cpi.plan_queries(table, years), start=1):
         landing.write(f"part-{i:04d}.request.json", "request", plan.body)
@@ -114,17 +107,6 @@ def _extract(
         created_at=datetime.now(UTC).isoformat(),
     )
     log.info("manifest_written", extra={"files": len(landing.files)})
-
-
-def _years_in_range(available: list[str], start: str | None, end: str | None) -> list[str]:
-    # Whole years (PXWeb selects Year x Period). Edge cases and validation: ticket 07.
-    first = int(start[:4]) if start else None
-    last = int(end[:4]) if end else None
-    return [
-        y
-        for y in available
-        if (first is None or int(y) >= first) and (last is None or int(y) <= last)
-    ]
 
 
 def load_landed_run(folder: Path, run_id: UUID, dataset: str, database_url: str) -> load.LoadCounts:

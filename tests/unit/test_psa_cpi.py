@@ -1,5 +1,8 @@
 from decimal import Decimal
 
+import pytest
+
+from phcol.core.errors import InvalidRequest
 from phcol.psa import cpi
 from tests.support.fixtures import psa_fixture as fixture
 
@@ -53,3 +56,16 @@ def test_real_response_normalizes_to_observations() -> None:
     assert ncr.value is None  # ".." = data not available (not yet published)
     assert ncr.value_status == "not_available"
     assert ncr.geography_label_raw == "..National Capital Region (NCR)"
+
+
+ALL_YEARS = ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026"]
+
+
+def test_scope_is_2026_onward_by_default() -> None:
+    assert cpi.years_in_scope(ALL_YEARS, start=None, end=None) == ["2026"]
+    assert cpi.years_in_scope([*ALL_YEARS, "2027"], start="2026-03", end=None) == ["2026", "2027"]
+
+
+def test_start_before_2026_is_rejected() -> None:
+    with pytest.raises(InvalidRequest, match="2026"):
+        cpi.years_in_scope(ALL_YEARS, start="2025-12", end=None)

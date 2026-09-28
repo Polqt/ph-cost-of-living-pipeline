@@ -8,7 +8,7 @@ from phcol.pipeline.ingest import RunResult, ingest
 from phcol.psa import client, cpi
 from tests.support.fake_pxweb import FakePxWeb
 
-FULL_SCOPE = 20 * 14 * 9 * 13  # geographies x commodities x years 2018-2026 x periods
+FULL_SCOPE = 20 * 14 * 1 * 13  # geographies x commodities x year 2026 (scope floor) x periods
 
 
 def run(fake: FakePxWeb, db_url: str, landing: Path) -> RunResult:

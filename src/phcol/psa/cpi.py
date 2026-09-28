@@ -1,9 +1,3 @@
-"""PSA CPI 2018=100, new geographic code (OpenSTAT table 0012M4ACP22).
-
-Pure functions over payload bytes: scope, metadata resolution, query planning, response parsing.
-Evidence for every rule: docs/data/sources/psa.md.
-"""
-
 import itertools
 import json
 import re
@@ -11,7 +5,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from phcol.core.errors import ContractViolation
+from phcol.core.errors import ContractViolation, InvalidRequest
 
 DATASET = "psa_cpi_2018_newgeo"
 SOURCE_TABLE_ID = "0012M4ACP22"
@@ -45,6 +39,7 @@ GEOGRAPHIES = (
     "Negros Island Region (NIR)",
 )
 COMMODITY_CODES = ("0", *(f"{i:02d}" for i in range(1, 14)))
+FIRST_YEAR = 2026  # owner decision (M1B): only 2026 onward is ingested; earlier years out of scope
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 PERIODS = (*MONTHS, "Ave")  # "Ave" = annual average, a distinct period, not a month
 
@@ -256,3 +251,12 @@ def table_updated(listing: bytes) -> str:
         if entry.get("id") == TABLE_FILE:
             return str(entry["updated"])
     raise ContractViolation("listing", f"{TABLE_FILE} not found in folder listing")
+
+
+def years_in_scope(available: list[str], start: str | None, end: str | None) -> list[str]:
+    """Whole years (PXWeb selects Year x Period) within [start, end] and >= FIRST_YEAR."""
+    first = int(start[:4]) if start else FIRST_YEAR
+    if first < FIRST_YEAR:
+        raise InvalidRequest(f"start {start} is before the dataset scope ({FIRST_YEAR} onward)")
+    last = int(end[:4]) if end else None
+    return [y for y in available if int(y) >= first and (last is None or int(y) <= last)]

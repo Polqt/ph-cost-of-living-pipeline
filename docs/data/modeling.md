@@ -20,7 +20,7 @@ in [sources](sources/README.md).
 | Model | Kind | Likely grain | Depends on verifying |
 |---|---|---|---|
 | `dim_date` | Dimension | one row per calendar date, with month/quarter/year attributes | nothing (generated) |
-| `dim_geography` | Dimension | one row per geography **per source geo-code vintage** | PSA gives names only (no PSGC); same name ≠ same area across vintages (Region VI before/after NIR) |
+| `dim_geography` | Dimension | one row per geography **per source geo-code vintage** | CPI table gives names only; map name → **PSGC** (PSA's official code) via a reference mapping per vintage; same name ≠ same area across vintages (Region VI before/after NIR) |
 | `dim_commodity` | Dimension | one row per commodity code per classification (2018 codes like `01.1.1.12`; 2012 series has no codes) | PSA classification |
 | `fct_cpi_monthly` | Fact | source table (⇒ base year, geo vintage) × geography × commodity × month | VERIFIED source grain; annual `Ave` rows go to a separate annual model, not this fact |
 | `fct_fx_daily` | Fact | series × rate date | BSP series and grain |

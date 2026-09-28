@@ -12,8 +12,8 @@ Parent spec: `../spec.md` (M1B), section "Backfill behavior"; `docs/pipelines/ba
 **Status:** ready-for-agent
 
 - [ ] `--start`/`--end` accept `YYYY-MM`; omitted bounds mean the table's full coverage. The resolved years are stored on the run.
-- [ ] Malformed dates, `start > end`, an unknown dataset, or a `start` before the table's first year (2018, taken from metadata) → exit 2 with a message. The too-early case names the backcast tables as the place for earlier history.
+- [ ] Malformed dates, `start > end`, an unknown dataset, or a `start` before the dataset scope floor (2026, owner decision; see psa.md M1 scope) → exit 2 with a message. The too-early case names the backcast tables as the place for earlier history.
 - [ ] Malformed arguments produce **no run row and no HTTP request**. The before-coverage check needs metadata, so it happens after the metadata fetch and records a failed run with `invalid_request`; this is documented in the ticket's PR.
 - [ ] An `end` after the latest year is clamped, with a log line.
-- [ ] Integration test: ingest 2018–2020, then 2019–2026 → no duplicate versions, and the overlap years are all unchanged.
+- [ ] Integration test: overlapping ranges within scope (e.g. 2026, then 2026-onward once 2027 exists in the fake) → no duplicate versions; overlap unchanged.
 - [ ] CLI tests cover each exit-2 case.
