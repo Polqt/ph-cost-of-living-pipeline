@@ -13,8 +13,9 @@ readable through the filesystem backend.
 - Non-default local root credentials in `.env`. Use alphanumeric characters so the Compose client
   alias can safely pass them in its endpoint URL.
 
-AIStor is enabled through the `object-storage` Compose profile so PostgreSQL-only work does not
-require the AIStor license.
+AIStor is defined in `docker-compose.object-storage.yml`, separate from the default PostgreSQL stack.
+PostgreSQL-only commands continue to use `docker-compose.yml` and do not require AIStor credentials or
+the license file.
 
 ## Start and verify
 
@@ -33,21 +34,21 @@ require the AIStor license.
    `/minio/health/ready` endpoint. The API and Console ports bind to loopback only.
 
    ```powershell
-   docker compose --profile object-storage up -d --wait postgres minio minio-healthcheck
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml up -d --wait postgres minio minio-healthcheck
    ```
 
 3. Create the development bucket. This step is idempotent and uses the AIStor root account only for
    bucket administration.
 
    ```powershell
-   docker compose --profile object-storage run --rm minio-bucket-init
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml run --rm minio-bucket-init
    ```
 
 4. Verify readiness and the bucket initializer:
 
    ```powershell
-   docker compose --profile object-storage ps
-   docker compose --profile object-storage logs minio-bucket-init
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml ps
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml logs minio-bucket-init
    curl.exe --fail --silent --show-error http://127.0.0.1:9000/minio/health/ready
    ```
 
@@ -73,18 +74,37 @@ The Console is available at `http://127.0.0.1:9001`.
 ## Stop and preserve data
 
 ```powershell
-docker compose stop minio minio-healthcheck postgres
+docker compose -f docker-compose.yml -f docker-compose.object-storage.yml stop minio minio-healthcheck postgres
 ```
 
 AIStor objects and PostgreSQL data live in named Docker volumes and survive a stop or ordinary
-`docker compose down`. `docker compose down -v` deletes those volumes and all local development data.
+`down` command. With the AIStor stack selected, use:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.object-storage.yml down
+```
+
+Adding `-v` deletes both volumes and all local PostgreSQL and object-storage development data:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.object-storage.yml down -v
+```
 
 ## Troubleshoot
 
-- If the AIStor container does not start, check `docker compose logs minio` for license path,
-  permission, or license validity errors. The license file must exist at the configured host path.
+- If the AIStor container does not start, check its logs for license path, permission, or license
+  validity errors. The license file must exist at the configured host path:
+
+  ```powershell
+  docker compose -f docker-compose.yml -f docker-compose.object-storage.yml logs minio
+  ```
+
 - If the readiness probe stays unhealthy, inspect both `minio-healthcheck` and `minio` logs before
-  running the bucket initializer.
+  running the bucket initializer:
+
+  ```powershell
+  docker compose -f docker-compose.yml -f docker-compose.object-storage.yml logs minio-healthcheck minio
+  ```
 - If the initializer reports an access or license error, check the root credentials and AIStor
   license; the application user's credentials are not used by this step.
 - If ingestion reports access denied, confirm the application user has read/write access to
