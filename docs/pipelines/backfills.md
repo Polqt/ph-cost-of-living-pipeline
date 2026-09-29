@@ -28,7 +28,7 @@ backfills, and reruns all use this same entry point (see [pipelines overview](ov
 - **Pacing:** ≤ 1 request/s, far under the advertised 30 per 10 s. No concurrency.
 - Because incremental runs are full scoped snapshots (see [incremental-loading](incremental-loading.md#psa-cpi)), a full-range backfill and a scheduled run are the **same call** with different bounds.
 
-Replay uses `phcol replay --run-dir <path>` to load a complete, checksum-valid landing without HTTP. It creates a new `mode=replay` run and records the source run ID. Replay rebuilds a database; it is not a rewind operation.
+Replay uses `phcol replay --run-uri <file:// or s3:// URI>` to load a complete, checksum-valid landing without HTTP. The legacy `--run-dir <path>` option remains an alias for local filesystem runs. It creates a new `mode=replay` run and records the source run ID. Replay rebuilds a database; it is not a rewind operation.
 
 ## Interactions
 

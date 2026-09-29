@@ -48,3 +48,74 @@ jobs:
       - run: uv run mypy src tests
       - name: Run Python and PostgreSQL-backed dbt tests
         run: uv run pytest -m "not live"
+
+  object-storage:
+    runs-on: ubuntu-latest
+    env:
+      AISTOR_LICENSE_B64: ${{ secrets.AISTOR_LICENSE_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Explain skipped AIStor verification
+        if: ${{ env.AISTOR_LICENSE_B64 == '' }}
+        run: echo "AIStor integration skipped; configure the AISTOR_LICENSE_B64 repository secret."
+      - uses: astral-sh/setup-uv@v6
+        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
+        with:
+          python-version: "3.13"
+      - name: Configure local AIStor test environment
+        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
+        shell: bash
+        run: |
+          mkdir -p secrets
+          printf '%s' "$AISTOR_LICENSE_B64" | base64 --decode > secrets/aistor.license
+          ci_pg_password="$(openssl rand -hex 24)"
+          ci_minio_secret="$(openssl rand -hex 24)"
+          ci_app_secret="$(openssl rand -hex 24)"
+          cat > .env <<EOF
+          POSTGRES_USER=phcol
+          POSTGRES_PASSWORD=$ci_pg_password
+          POSTGRES_DB=phcol
+          POSTGRES_PORT=5432
+          PHCOL_DATABASE_URL=postgresql://phcol:$ci_pg_password@127.0.0.1:5432/phcol
+          PHCOL_TEST_DATABASE_URL=postgresql://phcol:$ci_pg_password@127.0.0.1:5432/phcol_test
+          PHCOL_LANDING_ROOT=data/landing
+          PHCOL_RAW_STORAGE_BACKEND=s3
+          DBT_HOST=127.0.0.1
+          DBT_SCHEMA=m2a_ci
+          AISTOR_LICENSE_FILE=./secrets/aistor.license
+          MINIO_ROOT_USER=phcol-admin
+          MINIO_ROOT_PASSWORD=$ci_minio_secret
+          PHCOL_OBJECT_STORAGE_ENDPOINT_URL=http://127.0.0.1:9000
+          PHCOL_OBJECT_STORAGE_BUCKET=phcol-raw
+          PHCOL_OBJECT_STORAGE_REGION=us-east-1
+          PHCOL_OBJECT_STORAGE_ACCESS_KEY_ID=phcol-app
+          PHCOL_OBJECT_STORAGE_SECRET_ACCESS_KEY=$ci_app_secret
+          PHCOL_OBJECT_STORAGE_CONNECT_TIMEOUT_SECONDS=5
+          PHCOL_OBJECT_STORAGE_READ_TIMEOUT_SECONDS=30
+          PHCOL_OBJECT_STORAGE_REQUEST_MAX_ATTEMPTS=1
+          EOF
+      - name: Start PostgreSQL and AIStor
+        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
+        run: docker compose -f docker-compose.yml -f docker-compose.object-storage.yml up -d --wait postgres minio minio-healthcheck
+      - name: Create AIStor test bucket
+        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
+        run: docker compose -f docker-compose.yml -f docker-compose.object-storage.yml run --rm minio-bucket-init
+      - name: Create bucket-scoped AIStor test user
+        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
+        shell: bash
+        run: |
+          app_secret="$(sed -n 's/^PHCOL_OBJECT_STORAGE_SECRET_ACCESS_KEY=//p' .env)"
+          docker compose -f docker-compose.yml -f docker-compose.object-storage.yml run --rm \
+            -e "APP_SECRET=$app_secret" --entrypoint sh minio-bucket-init -c '
+          cat > /tmp/phcol-raw-policy.json <<POLICY
+          {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::phcol-raw"]},{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::phcol-raw/*"]}]}
+          POLICY
+          mc admin policy create local phcol-raw-access /tmp/phcol-raw-policy.json
+          mc admin user add local phcol-app "$APP_SECRET"
+          mc admin policy attach local phcol-raw-access --user phcol-app
+            '
+      - name: Install and run real AIStor plus PostgreSQL integration tests
+        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
+        run: |
+          uv sync --locked
+          PHCOL_TEST_S3=1 uv run --env-file .env pytest tests/integration/test_s3_storage_service.py -m object_storage -q

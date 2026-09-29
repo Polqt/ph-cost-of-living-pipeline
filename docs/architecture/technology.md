@@ -8,12 +8,12 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 |---|---|---|
 | Python (+ uv, httpx, Pydantic, pytest, Ruff, mypy) | CURRENT (PSA CPI M1B complete) | M1 |
 | PostgreSQL | CURRENT (local, Docker Compose; migrations only) | M1 |
-| Docker Compose | CURRENT (PostgreSQL only) | M1 |
+| Docker Compose | CURRENT (PostgreSQL and optional local AIStor) | M1 / M3A |
 | GitHub Actions (CI) | CURRENT (lint, types, tests incl. Postgres) | M1 |
-| dbt Core | PLANNED | M2 |
-| MinIO | PLANNED | M3 |
+| dbt Core | CURRENT (PostgreSQL analytics models) | M2A |
+| MinIO AIStor | CURRENT (local license and PostgreSQL-backed integration verified; hosted CI configured) | M3A |
 | Parquet | PLANNED, conditional | M3 if a consumer needs it |
-| Airflow | PLANNED | M3 |
+| Airflow | PLANNED | M3B |
 | Metabase | PLANNED | M5 |
 | AWS S3 | PLANNED | M6 |
 | Snowflake | PLANNED, pending ADR | M6 |
@@ -41,11 +41,11 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 - **Alternatives:** hand-written SQL scripts (no lineage or tests); SQLMesh (good, but less common).
 - **Introduce:** M2, once `raw` data exists to model.
 
-### MinIO
+### MinIO AIStor
 - **Role:** local S3-compatible landing zone.
 - **Why:** lets the storage code target the S3 API before cloud, so M6 becomes a configuration change.
 - **Alternatives:** local filesystem (enough for M1; what we start with); LocalStack (heavier, broader than needed).
-- **Introduce:** M3, replacing the filesystem backend behind the same key layout.
+- **Introduce:** M3A, selected as the local S3-compatible service. Filesystem runs remain replayable.
 
 ### Parquet
 - **Role:** columnar format for derived analytical extracts.
@@ -58,7 +58,7 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 - **Why:** the industry-standard orchestrator. Its model of scheduling intervals maps onto period-based backfills.
 - **Honest trade-off:** a handful of monthly and daily datasets could run on cron or GitHub Actions schedules. Airflow is justified here mainly as a learning objective, and it adds real operational weight (scheduler, metadata DB, webserver).
 - **Alternatives:** cron; GitHub Actions scheduled workflows; Dagster (asset-centric, arguably a better fit for data platforms); Prefect.
-- **Introduce:** M3. **ADR recommended.** Details: [orchestration](../pipelines/orchestration.md).
+- **Introduce:** M3B. **ADR recommended.** Details: [orchestration](../pipelines/orchestration.md).
 
 ### Metabase
 - **Role:** lightweight BI over marts.

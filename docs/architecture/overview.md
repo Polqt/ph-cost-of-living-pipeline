@@ -4,11 +4,13 @@ Status labels used across the docs:
 **CURRENT** = exists in this repo · **PLANNED** = committed direction, not built ·
 **EXPERIMENTAL** = learning lab, not part of the production path.
 
-## Current architecture (M1B)
+## Current architecture (M2A; M3A locally verified, CI pending)
 
-The PSA CPI vertical slice runs from OpenSTAT through filesystem landing and contract validation into
-versioned PostgreSQL `raw` tables. `phcol replay` rebuilds `raw` from a verified landing. See the
-[pipeline overview](../pipelines/overview.md) and [local development runbook](../runbooks/local-development.md).
+The PSA CPI vertical slice runs from OpenSTAT through an immutable filesystem or configured S3-compatible
+landing, contract validation and versioned PostgreSQL `raw` tables. Replay accepts a filesystem path
+or a `file://` / `s3://` URI. The local AIStor/PostgreSQL integration tests pass; the licensed hosted
+CI job is configured and will run after push. See the [pipeline overview](../pipelines/overview.md)
+and [local development runbook](../runbooks/local-development.md).
 
 ## Target architecture
 
@@ -21,12 +23,12 @@ flowchart LR
       X[extract] --> P[preserve raw] --> V[validate contract]
     end
     PSA & BSP & DOE --> X
-    P --> L[(Landing zone<br/>FS M1 → MinIO M3 → S3 M6)]
+    P --> L[(Landing zone<br/>filesystem + S3-compatible AIStor M3A → AWS S3 M6)]
     V --> WR[(Warehouse raw schema<br/>PostgreSQL M1 → Snowflake? M6)]
     V -. invalid .-> Q[(Quarantine)]
-    WR --> DBT[dbt staging → intermediate → marts<br/>PLANNED M2]
+      WR --> DBT[dbt staging → intermediate → marts<br/>CURRENT M2A]
     DBT --> BI[Metabase<br/>PLANNED M5]
-    AF[Airflow - PLANNED M3] -.triggers.-> X
+    AF[Airflow - PLANNED M3B] -.triggers.-> X
     AF -.triggers.-> DBT
     L -.-> LAB[Spark / Databricks / Delta<br/>EXPERIMENTAL M7]
 ```
@@ -35,11 +37,11 @@ flowchart LR
 
 | Component | Responsibility | Not responsible for | Status |
 |---|---|---|---|
-| Python ingestion | Extract, preserve raw payload, validate contract, load `raw`, record run metadata | Business logic, joins, analytics | CURRENT (PSA CPI M1B) |
-| Landing zone | Immutable raw payloads with a stable key layout | Querying | CURRENT (filesystem M1; MinIO M3 → S3 M6 planned) |
+| Python ingestion | Extract, preserve raw payload, validate contract, load `raw`, record run metadata | Business logic, joins, analytics | CURRENT (PSA CPI; filesystem/S3-compatible backend selection) |
+| Landing zone | Immutable raw payloads with a stable key layout | Querying | CURRENT (filesystem and S3-compatible AIStor; local integration verified) |
 | PostgreSQL | Warehouse: `raw` tables, dbt-built schemas, uniqueness constraints | Storing raw bytes long-term | CURRENT (local; `raw` schema + migrations) |
-| dbt | All SQL transformation and SQL-level tests from `raw` to marts | Extraction, scheduling | PLANNED (M2) |
-| Airflow | Scheduling, dependencies, retries, backfill triggering | Transformation logic | PLANNED (M3) |
+| dbt | All SQL transformation and SQL-level tests from `raw` to marts | Extraction, scheduling | CURRENT (M2A) |
+| Airflow | Scheduling, dependencies, retries, backfill triggering | Transformation logic | PLANNED (M3B) |
 | Metabase | Read-only analysis on marts | Anything upstream of marts | PLANNED (M5) |
 
 Pipeline-level responsibilities are split further in [pipelines/overview](../pipelines/overview.md).

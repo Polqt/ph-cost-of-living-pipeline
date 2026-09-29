@@ -20,7 +20,7 @@ API → dataframe → dashboard script.
 | Source | Data | Status |
 |---|---|---|
 | Philippine Statistics Authority (PSA) | CPI, inflation, possibly retail prices | CURRENT (M1B): CPI ingestion live-verified |
-| Bangko Sentral ng Pilipinas (BSP) | USD/PHP exchange rates | PLANNED (M2): access method not yet verified |
+| Bangko Sentral ng Pilipinas (BSP) | USD/PHP exchange rates | PLANNED (M2B): access method not yet verified |
 | Department of Energy (DOE) | Gasoline, diesel, kerosene prices | PLANNED (M4): access method not yet verified |
 
 PSA OpenSTAT access and the selected CPI dataset are verified; BSP and DOE remain unverified.
@@ -28,15 +28,19 @@ See [source evidence](docs/data/sources/README.md).
 
 ## Status
 
-**M1B: PSA CPI vertical slice complete.** M0 and M1A are complete. M2 is next.
+**M2A: PSA CPI analytics models are implemented.** M0, M1, and M2A are complete. M3A storage
+integration is locally verified; its licensed GitHub Actions check will run after the changes are pushed.
 
 | Component | Status |
 |---|---|
 | Documentation, standards, roadmap | CURRENT |
 | Python project, local PostgreSQL (Docker Compose), migrations, CI | CURRENT |
 | PSA CPI ingestion | CURRENT (M1B complete) |
-| dbt | PLANNED |
-| MinIO / S3 raw storage, Airflow, Metabase, Snowflake | PLANNED |
+| dbt | CURRENT (PostgreSQL models and tests) |
+| Filesystem raw storage | CURRENT (legacy runs remain replayable) |
+| S3-compatible storage / local AIStor | IMPLEMENTED; local AIStor/PostgreSQL tests pass |
+| Airflow | PLANNED (M3B) |
+| Metabase / AWS S3 / Snowflake | PLANNED |
 | PySpark, Databricks, Delta Lake | EXPERIMENTAL (learning lab) |
 | Kafka, Kubernetes, Hadoop, microservices | NOT CURRENTLY JUSTIFIED |
 
@@ -60,7 +64,8 @@ Details: [architecture overview](docs/architecture/overview.md), [data flow](doc
 ## Technology direction
 
 Python 3.13 · uv · httpx · Pydantic · PostgreSQL · dbt Core · Docker Compose · pytest · Ruff · mypy ·
-GitHub Actions. MinIO/S3, Airflow, Metabase, and Snowflake follow when a milestone justifies them.
+GitHub Actions. Local AIStor is the M3A S3-compatible test service; AWS S3, Airflow, Metabase, and
+Snowflake remain later milestones.
 Rationale and introduction triggers: [technology](docs/architecture/technology.md).
 
 ## Roadmap
@@ -69,8 +74,10 @@ Rationale and introduction triggers: [technology](docs/architecture/technology.m
 |---|---|
 | M0 | Repository and engineering foundation ✓ |
 | M1 | PSA CPI vertical slice: extract → preserve → validate → PostgreSQL raw ✓ |
-| M2 | dbt modeling + BSP exchange rates + data quality ← **next** |
-| M3 | Object storage (MinIO) + Airflow orchestration |
+| M2A | PSA CPI dbt analytics engineering ✓ |
+| M2B | BSP exchange rates (planned) |
+| M3A | S3-compatible raw storage with local AIStor — local verification passed; CI pending |
+| M3B | Airflow orchestration (planned) |
 | M4 | DOE fuel prices + cross-source marts |
 | M5 | Metabase / BI |
 | M6 | AWS S3 + Snowflake + deployment |

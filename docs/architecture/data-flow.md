@@ -69,7 +69,8 @@ disk as evidence. See [observability](../engineering/observability.md).
 
 ## Raw payload layout ([ADR-002](../decisions/002-raw-landing-layout.md))
 
-One logical key scheme for the filesystem (M1), MinIO (M3), and S3 (M6). Only the root changes.
+One logical key scheme for filesystem landings and the S3-compatible AIStor backend (M3A), with AWS
+S3 deferred to M6. Only the storage root changes; replay selects the backend from the URI scheme.
 
 ```text
 <root>/source=psa/dataset=cpi_2018_newgeo/extract_date=2026-09-28/run=<run_id>/

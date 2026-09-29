@@ -53,13 +53,14 @@ Later milestones stay intentionally vague until earlier ones produce real knowle
 
 - **Objective:** move raw storage to an S3-compatible store and schedule pipelines.
 - **Scope:**
-  - MinIO replaces the local filesystem landing zone. Same key layout, different backend.
+  - **M3A — Object storage:** local AIStor-backed S3-compatible landing for new runs; preserve legacy filesystem replay; verify manifest, checksum, failure, replay and PostgreSQL behavior.
+  - **M3B — Orchestration:** Airflow DAGs calling existing CLI/functions for schedules, retries, catchup and backfills via the M1 interface.
   - Parquet only where a concrete consumer benefits. See [technology](../architecture/technology.md#parquet).
-  - Airflow DAGs calling the existing CLI/functions: schedules, retries, catchup, and backfills via the M1 interface.
   - Run metadata and freshness surfaced for failures.
-- **Outcome:** orchestration concepts without logic leaking into DAGs.
+- **Outcome:** portable raw landing first, then orchestration without logic leaking into DAGs.
 - **Dependencies:** M2.
-- **Exit criteria:** scheduled runs for PSA and BSP; failed task retried and visible; backfill triggered from Airflow is idempotent; `pipeline-failure` and `backfill` runbooks exist.
+- **M3A exit criteria:** new ingestion and replay use the S3-compatible backend; legacy `file://` runs remain replayable; real AIStor plus PostgreSQL tests cover success, failure and recovery; CI runs or explicitly reports the licensed service job unavailable.
+- **M3B exit criteria:** scheduled runs for PSA and BSP; failed task retried and visible; backfill triggered from Airflow is idempotent; `pipeline-failure` and `backfill` runbooks exist.
 
 ## M4: DOE fuel prices and cross-source marts
 

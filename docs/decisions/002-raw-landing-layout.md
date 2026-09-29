@@ -2,13 +2,14 @@
 
 ## Status
 
-Proposed (2026-09-28). The owner accepts it on review.
+Accepted (2026-09-28).
 
 ## Context
 
 Requirements: preserve the original source payload for every extraction, and be able to rebuild
-`raw` without calling the source ([requirements](../project/requirements.md)). Storage moves from the
-local filesystem (M1) to MinIO (M3) to S3 (M6), and that move must not change the logical layout.
+`raw` without calling the source ([requirements](../project/requirements.md)). Storage may use the
+local filesystem or an S3-compatible object store; changing the backend must not change the logical
+layout.
 
 M1A evidence ([psa.md](../data/sources/psa.md)) that shapes it:
 
@@ -52,12 +53,18 @@ Option 1:
 - Identical responses are stored again on every run. At this volume that is accepted, and it counts
   as evidence of each fetch.
 - A crash can leave a partial file in an incomplete folder. That is harmless, because the manifest is absent.
-- Moving to MinIO/S3 changes only the root and the write primitive (put-if-absent), not the keys.
+- Moving between filesystem and S3-compatible storage changes only the root and write primitive
+  (exclusive file creation or conditional object PUT), not the keys.
+- New object-backed runs use canonical `s3://<bucket>/<key>` URIs. Existing `file://` runs remain
+  replayable; replay selects storage from the URI scheme. PostgreSQL stores those URIs as text.
+- The S3 adapter uses Boto3 with explicit endpoint and credentials. Local AIStor is the M3A test
+  service; AWS S3 remains a later deployment choice. AIStor runtime verification requires the local
+  license and application user described in the [object-storage runbook](../runbooks/object-storage.md).
 - Test fixtures (`tests/fixtures/`) are never landing data, and the pipeline never reads them.
 
 ## Revisit When
 
-- M3 introduces MinIO. Confirm put-if-absent semantics there.
+- M3A real-service tests confirm conditional writes, checksum handling and replay against AIStor.
 - Landing volume or retention becomes a cost (add lifecycle rules by `extract_date`).
 
 _Decision support: Jev was unavailable during M1A/M1B. No Jev-derived reasoning is used; this ADR rests on the cited evidence and project requirements._

@@ -87,7 +87,7 @@ A `200` with an HTML error page is a validation failure, not a success.
   failed when PostgreSQL is available.
 - If PostgreSQL is unavailable for both the load and failure update, the T0 run remains `running`;
   its outcome is unknown, so rerun the ingest.
-- `phcol replay --run-dir <path>` rebuilds from a verified landing with no source request. It is
+- `phcol replay --run-uri <file:// or s3:// URI>` rebuilds from a verified landing with no source request. The legacy `--run-dir <path>` alias remains for filesystem runs. It is
   for rebuilding an empty or restored warehouse, not rewinding newer observations.
 - `replay_of_run_id` records the source run ID without a local foreign key because the original
   run may belong to the database being rebuilt.

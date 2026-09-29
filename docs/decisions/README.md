@@ -58,7 +58,7 @@ Created when their milestone starts, not speculatively.
 | # | Decision | Milestone |
 |---|---|---|
 | [001](001-postgresql-initial-warehouse.md) | PostgreSQL as initial warehouse (vs DuckDB), Proposed | M1 |
-| [002](002-raw-landing-layout.md) | Raw preservation: landing zone layout and key naming (filesystem now, S3 API later), Proposed | M1 |
+| [002](002-raw-landing-layout.md) | Raw preservation: filesystem/S3-compatible landing layout and replay, Accepted | M1 / M3A |
 | [003](003-revision-idempotency-strategy.md) | Revision and idempotency strategy in `raw` (current-version compare), Proposed | M1 |
 | [004](004-psa-cpi-dbt-materialization.md) | PSA CPI dbt materialization strategy (full rebuild), Proposed | M2A |
 | 005 | BSP exchange-rate series selection | M2 |

@@ -1,6 +1,6 @@
 # Orchestration
 
-**Status: PLANNED (M3). Nothing is configured in M0–M2.** Until M3, runs are triggered through the CLI.
+**Status: PLANNED (M3B).** Until orchestration is implemented, runs are triggered through the CLI.
 
 ## Why Airflow
 

@@ -58,7 +58,8 @@ the license file.
 5. Open `http://127.0.0.1:9001`, sign in with the local root credentials, and create a dedicated
    application user with read/write/delete access to `phcol-raw`. Set that user's credentials in the
    two `PHCOL_OBJECT_STORAGE_*` fields in `.env`. Keep those credentials separate from the root
-   account. The local storage contract test deletes its unique test objects after each run.
+   account. Set `PHCOL_RAW_STORAGE_BACKEND=s3` to use AIStor for new ingestion runs. Replay selects
+   the backend from the supplied `file://` or `s3://` URI, so old filesystem runs stay replayable.
 
 6. Start the pipeline's locked environment and run the local checks:
 
@@ -69,20 +70,27 @@ the license file.
    uv run pytest -m "not live"
    ```
 
-7. To verify S3 create-only writes, checksum enforcement, identical retries, and collisions against
-   the local AIStor service, opt in explicitly. The test uses settings from `.env` and rejects
-   non-loopback endpoints:
+7. To verify S3 create-only writes, checksum enforcement, identical retries, collisions, and
+   ingestion/replay with PostgreSQL against local AIStor, opt in explicitly. The tests use settings
+   from `.env`, require `PHCOL_TEST_DATABASE_URL`, and reject non-loopback endpoints:
 
    ```powershell
    $env:PHCOL_TEST_S3 = "1"
-   uv run pytest tests/integration/test_s3_storage_service.py -m object_storage -q
+   uv run --env-file .env pytest tests/integration/test_s3_storage_service.py -m object_storage -q
    Remove-Item Env:PHCOL_TEST_S3
    ```
 
    Without `PHCOL_TEST_S3=1`, these real-service tests are skipped and do not contact any endpoint.
 
+The CI `object-storage` job runs the same AIStor plus PostgreSQL tests when the repository has an
+`AISTOR_LICENSE_B64` Actions secret containing the base64-encoded license file. Without that secret,
+the job reports the licensed-service check as skipped; ordinary CI still runs unit tests and
+PostgreSQL/dbt integration tests. Fork pull requests do not receive repository secrets, so they
+cannot start the licensed service.
+
 The host-run CLI uses `http://127.0.0.1:9000`. Containers on the Compose network use `http://minio:9000`.
-The Console is available at `http://127.0.0.1:9001`.
+The Console is available at `http://127.0.0.1:9001`. AWS S3 is not configured or contacted by this
+local setup.
 
 ## Stop and preserve data
 

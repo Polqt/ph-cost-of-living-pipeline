@@ -27,6 +27,10 @@ Set up PostgreSQL, load the scoped PSA CPI series, and verify an idempotent reru
 
 3. Create the raw schema and ingest the current M1 scope:
 
+   If `PHCOL_RAW_STORAGE_BACKEND=s3` (the `.env.example` default), first complete the
+   [local AIStor setup](object-storage.md). To use the legacy filesystem backend instead, set
+   `PHCOL_RAW_STORAGE_BACKEND=filesystem` in `.env`.
+
    ```powershell
    uv run phcol migrate
    uv run phcol ingest --dataset psa_cpi_2018_newgeo
@@ -171,13 +175,18 @@ requests and no quarantined cells.
 
 ## Replay
 
-To rebuild an empty or restored database from a complete landing, use:
+To rebuild an empty or restored database from a complete filesystem landing, use:
 
 ```powershell
 uv run phcol replay --run-dir "C:\path\to\run-folder"
 ```
 
 Replay makes no source requests. It rebuilds from a landing; it does not rewind a newer database.
+For an object-store landing, pass its URI; the backend is selected from the URI scheme:
+
+```powershell
+uv run phcol replay --run-uri "s3://phcol-raw/source=psa/dataset=psa_cpi_2018_newgeo/extract_date=2026-09-29/run=..."
+```
 
 ## Stop if
 
