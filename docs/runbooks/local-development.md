@@ -37,9 +37,21 @@ profile to a network or use it as a production deployment.
    `http://127.0.0.1:${AIRFLOW_PORT}/api/v2/monitor/health`. The one-shot AIStor bucket-init service
    shows `Exited (0)` after success; Airflow, PostgreSQL, AIStor, and the DAG processor remain up.
 
+   To run the opt-in Docker-backed runtime smoke test, set the flag in PowerShell. It starts or
+   rebuilds the same stack and leaves it running; ordinary `pytest` skips this licensed-service test:
+
+   ```powershell
+   $env:PHCOL_TEST_AIRFLOW = "1"
+   uv run pytest tests/integration/test_airflow_runtime.py -q
+   Remove-Item Env:PHCOL_TEST_AIRFLOW
+   ```
+
 3. Open the UI at `http://127.0.0.1:<AIRFLOW_PORT>` (default <http://127.0.0.1:8080>). In this
    local-only profile, auth is disabled and every connection is an administrator. Do not bind it
-   beyond loopback. Ticket 01 does not add a DAG yet.
+   beyond loopback. Unpause `psa_cpi_monthly` to enable its monthly schedule (10th at 02:00
+   `Asia/Manila`). Scheduled runs take a full current snapshot. A manual trigger also takes a full
+   snapshot unless optional `start` and `end` values (`YYYY-MM`) are supplied; the existing
+   application expands those bounds to whole years and remains responsible for date validation.
 
 4. Stop the orchestration stack while keeping database/object-storage volumes:
 

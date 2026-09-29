@@ -1,0 +1,138 @@
+"""Opt-in smoke test for the local Airflow Compose profile."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+from textwrap import dedent
+from urllib.error import URLError
+from urllib.request import urlopen
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+COMPOSE_FILES = (
+    "-f",
+    "docker-compose.yml",
+    "-f",
+    "docker-compose.object-storage.yml",
+    "-f",
+    "docker-compose.airflow.yml",
+)
+HEALTH_COMPONENTS = ("metadatabase", "scheduler", "dag_processor")
+
+pytestmark = pytest.mark.airflow_runtime
+
+
+def _compose(*arguments: str, airflow_profile: bool = True) -> str:
+    command = ["docker", "compose", *COMPOSE_FILES]
+    if airflow_profile:
+        command.extend(("--profile", "airflow"))
+    result = subprocess.run(
+        [*command, *arguments],
+        cwd=PROJECT_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    return result.stdout.strip()
+
+
+@pytest.fixture(scope="module")
+def airflow_runtime_stack() -> None:
+    if os.environ.get("PHCOL_TEST_AIRFLOW") != "1":
+        pytest.skip("set PHCOL_TEST_AIRFLOW=1 to start the local Airflow and AIStor stack")
+
+    default_services = _compose("config", "--services", airflow_profile=False).splitlines()
+    assert not any(service.startswith("airflow-") for service in default_services)
+
+    _compose("up", "-d", "--build")
+
+
+def test_local_airflow_runtime_is_healthy_and_has_pipeline_tools(
+    airflow_runtime_stack: None,
+) -> None:
+    published_address = _compose("port", "airflow-api-server", "8080")
+    host, port = published_address.rsplit(":", maxsplit=1)
+    assert host == "127.0.0.1", "Airflow API must be published on loopback only"
+    assert port.isdigit(), "Airflow API must have a published TCP port"
+
+    health_url = f"http://{published_address}/api/v2/monitor/health"
+    deadline = time.monotonic() + 180
+    health: dict[str, dict[str, str | None]] = {}
+    while time.monotonic() < deadline:
+        try:
+            with urlopen(health_url, timeout=5) as response:
+                health = json.load(response)
+        except (OSError, ValueError, URLError):
+            time.sleep(5)
+            continue
+        if all(
+            health.get(component, {}).get("status") == "healthy" for component in HEALTH_COMPONENTS
+        ):
+            break
+        time.sleep(5)
+    else:
+        pytest.fail(f"Airflow did not become healthy at {health_url}: {health}")
+
+    assert all(health[component]["status"] == "healthy" for component in HEALTH_COMPONENTS)
+
+    app_output = _compose(
+        "exec",
+        "-T",
+        "airflow-api-server",
+        "python",
+        "-c",
+        "from phcol.pipeline.ingest import ingest; print('pipeline import: ok')",
+    )
+    assert "pipeline import: ok" in app_output
+
+    dbt_output = _compose("exec", "-T", "airflow-api-server", "dbt", "--version")
+    assert "Core:" in dbt_output
+    assert "Plugins:" in dbt_output
+
+
+def test_psa_cpi_dag_has_the_approved_schedule_and_manual_bounds(
+    airflow_runtime_stack: None,
+) -> None:
+    inspect_dag = dedent(
+        """
+        import json
+        from airflow.models import DagBag
+
+        bag = DagBag(dag_folder="/opt/airflow/dags")
+        dag = bag.get_dag("psa_cpi_monthly")
+        if dag is None or bag.import_errors:
+            raise RuntimeError(f"DAG load failed: {bag.import_errors}")
+        task = dag.get_task("ingest_psa_cpi")
+        print(json.dumps({
+            "schedule": str(dag.schedule),
+            "timezone": str(dag.timezone),
+            "catchup": dag.catchup,
+            "max_active_runs": dag.max_active_runs,
+            "task_ids": [item.task_id for item in dag.tasks],
+            "retries": task.retries,
+            "retry_delay_seconds": task.retry_delay.total_seconds(),
+            "timeout_seconds": task.execution_timeout.total_seconds(),
+            "params": {name: param.value for name, param in dag.params.items()},
+        }))
+        """
+    )
+    output = _compose("exec", "-T", "airflow-api-server", "python", "-c", inspect_dag)
+    config = json.loads(output.splitlines()[-1])
+
+    assert config == {
+        "schedule": "0 2 10 * *",
+        "timezone": "Asia/Manila",
+        "catchup": False,
+        "max_active_runs": 1,
+        "task_ids": ["ingest_psa_cpi"],
+        "retries": 1,
+        "retry_delay_seconds": 900.0,
+        "timeout_seconds": 2700.0,
+        "params": {"start": None, "end": None},
+    }
