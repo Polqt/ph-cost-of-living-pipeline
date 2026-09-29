@@ -11,7 +11,7 @@ from botocore.response import StreamingBody  # type: ignore[import-untyped]
 from botocore.stub import Stubber  # type: ignore[import-untyped]
 
 import phcol.pipeline.storage as storage_module
-from phcol.core.errors import LandingError
+from phcol.core.errors import LandingError, LandingIntegrityError
 from phcol.pipeline.storage import S3RawStorage, s3_uri
 
 _RUN_KEY = (
@@ -216,6 +216,33 @@ def test_s3_storage_classifies_write_service_unavailable_separately() -> None:
             storage.put(_RUN_URI, "part-0001.json", body)
 
         assert error.value.error_class == "storage_unavailable"
+        stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_classifies_server_checksum_rejection_as_integrity_error() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="BadDigest",
+            http_status_code=400,
+            expected_params=put_params,
+        )
+
+        with pytest.raises(LandingIntegrityError) as error:
+            storage.put(_RUN_URI, "part-0001.json", body)
+
+        assert error.value.error_class == "landing_integrity_error"
         stubber.assert_no_pending_responses()
 
 

@@ -56,8 +56,9 @@ the license file.
    `phcol-raw` was created or already exists.
 
 5. Open `http://127.0.0.1:9001`, sign in with the local root credentials, and create a dedicated
-   application user with read/write access to `phcol-raw`. Set that user's credentials in the two
-   `PHCOL_OBJECT_STORAGE_*` fields in `.env`. Keep those credentials separate from the root account.
+   application user with read/write/delete access to `phcol-raw`. Set that user's credentials in the
+   two `PHCOL_OBJECT_STORAGE_*` fields in `.env`. Keep those credentials separate from the root
+   account. The local storage contract test deletes its unique test objects after each run.
 
 6. Start the pipeline's locked environment and run the local checks:
 
@@ -67,6 +68,18 @@ the license file.
    uv run mypy src tests
    uv run pytest -m "not live"
    ```
+
+7. To verify S3 create-only writes, checksum enforcement, identical retries, and collisions against
+   the local AIStor service, opt in explicitly. The test uses settings from `.env` and rejects
+   non-loopback endpoints:
+
+   ```powershell
+   $env:PHCOL_TEST_S3 = "1"
+   uv run pytest tests/integration/test_s3_storage_service.py -m object_storage -q
+   Remove-Item Env:PHCOL_TEST_S3
+   ```
+
+   Without `PHCOL_TEST_S3=1`, these real-service tests are skipped and do not contact any endpoint.
 
 The host-run CLI uses `http://127.0.0.1:9000`. Containers on the Compose network use `http://minio:9000`.
 The Console is available at `http://127.0.0.1:9001`.

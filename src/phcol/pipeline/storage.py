@@ -18,6 +18,7 @@ from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[impor
 from phcol.core.errors import (
     ImmutableObjectCollision,
     LandingError,
+    LandingIntegrityError,
     StorageUnavailable,
 )
 from phcol.core.settings import Settings
@@ -197,6 +198,8 @@ class S3RawStorage:
                     return
                 if (status == 409 or code == "ConditionalRequestConflict") and attempt == 0:
                     continue
+                if _is_integrity_error(code):
+                    raise LandingIntegrityError(f"S3 rejected checksum for {name}") from e
                 error = (
                     StorageUnavailable if _is_storage_unavailable(status, code) else LandingError
                 )
@@ -234,6 +237,8 @@ class S3RawStorage:
                 raise FileNotFoundError(
                     f"S3 object not found: {self.object_uri(run_uri, name)}"
                 ) from e
+            if _is_integrity_error(code):
+                raise LandingIntegrityError(f"S3 checksum verification failed for {name}") from e
             error = StorageUnavailable if _is_storage_unavailable(status, code) else LandingError
             raise error(f"S3 cannot read {name}: {code or status}") from e
         except (BotoCoreError, OSError) as e:
@@ -283,6 +288,10 @@ def _is_storage_unavailable(status: object, code: object) -> bool:
         "Throttling",
         "ThrottlingException",
     }
+
+
+def _is_integrity_error(code: object) -> bool:
+    return code in {"BadDigest", "XAmzContentSHA256Mismatch"}
 
 
 def run_key(source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:

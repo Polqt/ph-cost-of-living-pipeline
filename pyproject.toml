@@ -57,4 +57,5 @@ addopts = "-ra --strict-markers -m 'not live'"
 markers = [
     "integration: needs PostgreSQL (PHCOL_TEST_DATABASE_URL)",
     "live: calls the real PSA API; never run in CI",
+    "object_storage: requires a local AIStor service and PHCOL_TEST_S3=1",
 ]

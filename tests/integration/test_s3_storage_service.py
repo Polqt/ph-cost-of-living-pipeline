@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import pytest
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+
+from phcol.core.errors import ImmutableObjectCollision
+from phcol.core.settings import SettingsError, load_settings
+from phcol.pipeline.storage import S3RawStorage, parse_s3_uri, run_key, s3_uri
+
+_OBJECT_NAMES = ("payload.bin", "invalid-checksum.bin")
+pytestmark = pytest.mark.object_storage
+
+
+@pytest.fixture
+def local_s3_run() -> Iterator[tuple[S3RawStorage, str]]:
+    if os.environ.get("PHCOL_TEST_S3") != "1":
+        pytest.skip("set PHCOL_TEST_S3=1 to opt in to the local AIStor integration test")
+
+    try:
+        settings = load_settings()
+    except SettingsError as e:
+        pytest.fail(f"S3 integration test requires valid local project settings: {e}")
+    if (
+        settings.object_storage_endpoint_url is None
+        or settings.object_storage_access_key_id is None
+        or settings.object_storage_secret_access_key is None
+    ):
+        pytest.fail(
+            "configure PHCOL_OBJECT_STORAGE_ENDPOINT_URL and the application access/secret keys"
+        )
+
+    endpoint = str(settings.object_storage_endpoint_url)
+    parsed_endpoint = urlsplit(endpoint)
+    if parsed_endpoint.scheme != "http" or parsed_endpoint.hostname not in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    }:
+        pytest.fail("S3 integration tests only allow an HTTP loopback endpoint; AWS is not allowed")
+
+    storage = S3RawStorage.from_config(
+        bucket=settings.object_storage_bucket,
+        endpoint_url=endpoint,
+        region=settings.object_storage_region,
+        access_key_id=settings.object_storage_access_key_id.get_secret_value(),
+        secret_access_key=settings.object_storage_secret_access_key.get_secret_value(),
+        connect_timeout=2,
+        read_timeout=5,
+        request_max_attempts=1,
+    )
+    run_uri = s3_uri(
+        settings.object_storage_bucket,
+        run_key("test", "s3_adapter", uuid4(), datetime.now(UTC)),
+    )
+    try:
+        yield storage, run_uri
+    finally:
+        bucket, prefix = parse_s3_uri(run_uri)
+        for name in _OBJECT_NAMES:
+            storage.client.delete_object(Bucket=bucket, Key=f"{prefix}/{name}")
+
+
+def test_aistor_round_trips_checksums_and_accepts_matching_retry(
+    local_s3_run: tuple[S3RawStorage, str],
+) -> None:
+    storage, run_uri = local_s3_run
+    bucket = storage.bucket
+    _, prefix = parse_s3_uri(run_uri)
+    key = f"{prefix}/payload.bin"
+    payload = b"\xef\xbb\xbfraw\x00PSA bytes"
+    expected_checksum = base64.b64encode(hashlib.sha256(payload).digest()).decode("ascii")
+
+    storage.put(run_uri, "payload.bin", payload)
+
+    assert storage.read(run_uri, "payload.bin") == payload
+    assert storage.object_uri(run_uri, "payload.bin") == s3_uri(bucket, key)
+
+    # The endpoint's response proves it accepted and retained the full-object checksum.
+    response = storage.client.get_object(Bucket=bucket, Key=key, ChecksumMode="ENABLED")
+    try:
+        assert response.get("ChecksumSHA256") == expected_checksum
+        assert bytes(response["Body"].read()) == payload
+    finally:
+        response["Body"].close()
+
+    # A retry is accepted only after the adapter reads and verifies the existing bytes.
+    storage.put(run_uri, "payload.bin", payload)
+    assert storage.read(run_uri, "payload.bin") == payload
+
+
+def test_aistor_rejects_bad_checksum_and_preserves_immutable_bytes(
+    local_s3_run: tuple[S3RawStorage, str],
+) -> None:
+    storage, run_uri = local_s3_run
+    bucket = storage.bucket
+    _, prefix = parse_s3_uri(run_uri)
+    payload = b"first immutable value"
+
+    storage.put(run_uri, "payload.bin", payload)
+
+    with pytest.raises(ImmutableObjectCollision):
+        storage.put(run_uri, "payload.bin", b"replacement value")
+    assert storage.read(run_uri, "payload.bin") == payload
+
+    bad_payload = b"checksum must not match this body"
+    incorrect_checksum = base64.b64encode(hashlib.sha256(b"different bytes").digest()).decode(
+        "ascii"
+    )
+    with pytest.raises(ClientError) as error:
+        storage.client.put_object(
+            Bucket=bucket,
+            Key=f"{prefix}/invalid-checksum.bin",
+            Body=bad_payload,
+            IfNoneMatch="*",
+            ChecksumSHA256=incorrect_checksum,
+        )
+
+    assert error.value.response["ResponseMetadata"]["HTTPStatusCode"] == 400
+    assert error.value.response["Error"]["Code"] in {
+        "BadDigest",
+        "XAmzContentSHA256Mismatch",
+    }
+    with pytest.raises(FileNotFoundError):
+        storage.read(run_uri, "invalid-checksum.bin")
