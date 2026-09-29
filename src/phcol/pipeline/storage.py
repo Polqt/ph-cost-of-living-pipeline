@@ -32,6 +32,8 @@ MAX_SINGLE_PUT_BYTES = 5_000_000_000
 class RawStorage(Protocol):
     """The run-object operations required by landing, validation, and replay."""
 
+    def new_run_uri(self, source: str, dataset: str, run_id: UUID, started_at: datetime) -> str: ...
+
     def create_run(self, run_uri: str) -> None: ...
 
     def put(self, run_uri: str, name: str, data: bytes) -> None: ...
@@ -43,6 +45,12 @@ class RawStorage(Protocol):
 
 class FilesystemRawStorage:
     """Filesystem implementation that reads existing file-URI landings."""
+
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = root if root is not None else Path("data/landing")
+
+    def new_run_uri(self, source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:
+        return run_folder(self.root, source, dataset, run_id, started_at).resolve().as_uri()
 
     def create_run(self, run_uri: str) -> None:
         folder = self._run_folder(run_uri)
@@ -173,6 +181,9 @@ class S3RawStorage:
     def create_run(self, run_uri: str) -> None:
         self._run_key(run_uri)
 
+    def new_run_uri(self, source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:
+        return s3_uri(self.bucket, run_key(source, dataset, run_id, started_at))
+
     def put(self, run_uri: str, name: str, data: bytes) -> None:
         if len(data) > MAX_SINGLE_PUT_BYTES:
             raise LandingError(
@@ -200,26 +211,38 @@ class S3RawStorage:
                     continue
                 if _is_integrity_error(code):
                     raise LandingIntegrityError(f"S3 rejected checksum for {name}") from e
+                if _is_storage_unavailable(status, code):
+                    if self._reconcile_ambiguous_put(run_uri, name, data, attempt, e):
+                        return
+                    continue
                 error = (
                     StorageUnavailable if _is_storage_unavailable(status, code) else LandingError
                 )
                 raise error(f"S3 cannot write {name}: {code or status}") from e
             except BotoCoreError as e:
-                try:
-                    existing = self.read(run_uri, name)
-                except FileNotFoundError:
-                    if attempt == 0:
-                        continue
-                except StorageUnavailable as read_error:
-                    raise StorageUnavailable(
-                        f"cannot confirm S3 write for {name}: {read_error}"
-                    ) from e
-                except LandingError as read_error:
-                    raise LandingError(f"cannot confirm S3 write for {name}: {read_error}") from e
-                else:
-                    self._require_same_bytes(name, existing, data)
+                if self._reconcile_ambiguous_put(run_uri, name, data, attempt, e):
                     return
-                raise StorageUnavailable(f"S3 write outcome is unknown for {name}: {e}") from e
+
+    def _reconcile_ambiguous_put(
+        self, run_uri: str, name: str, data: bytes, attempt: int, put_error: Exception
+    ) -> bool:
+        try:
+            existing = self.read(run_uri, name)
+        except FileNotFoundError:
+            if attempt == 0:
+                return False
+        except StorageUnavailable as read_error:
+            raise StorageUnavailable(
+                f"cannot confirm S3 write for {name}: {read_error}"
+            ) from put_error
+        except LandingError as read_error:
+            raise LandingError(f"cannot confirm S3 write for {name}: {read_error}") from put_error
+        else:
+            self._require_same_bytes(name, existing, data)
+            return True
+        raise StorageUnavailable(
+            f"S3 write outcome is unknown for {name}: {put_error}"
+        ) from put_error
 
     def read(self, run_uri: str, name: str) -> bytes:
         key = self._object_key(run_uri, name)
@@ -293,7 +316,7 @@ def _is_storage_unavailable(status: object, code: object) -> bool:
 
 
 def _is_integrity_error(code: object) -> bool:
-    return code in {"BadDigest", "XAmzContentSHA256Mismatch"}
+    return code in {"BadDigest", "XAmzContentSHA256Mismatch", "XAmzContentChecksumMismatch"}
 
 
 def run_key(source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:

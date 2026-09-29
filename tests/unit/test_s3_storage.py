@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import UTC, datetime
 from io import BytesIO
+from uuid import UUID
 
 import boto3  # type: ignore[import-untyped]
 import pytest
@@ -52,6 +54,23 @@ def test_s3_storage_uses_create_only_put_with_sha256_checksum() -> None:
         storage.put(_RUN_URI, "part-0001.json", body)
 
         stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_creates_canonical_run_uri() -> None:
+    storage = S3RawStorage(_client(), bucket="phcol-raw")
+
+    uri = storage.new_run_uri(
+        "psa",
+        "psa_cpi_2018_newgeo",
+        UUID("123e4567-e89b-12d3-a456-426614174000"),
+        datetime(2026, 9, 29, tzinfo=UTC),
+    )
+
+    assert uri == (
+        "s3://phcol-raw/source=psa/dataset=psa_cpi_2018_newgeo/"
+        "extract_date=2026-09-29/run=20260929T000000Z_"
+        "123e4567-e89b-12d3-a456-426614174000"
+    )
 
 
 def test_s3_storage_can_write_the_reserved_completion_manifest() -> None:
@@ -223,12 +242,19 @@ def test_s3_storage_classifies_write_service_unavailable_separately() -> None:
     }
 
     with Stubber(client) as stubber:
-        stubber.add_client_error(
-            "put_object",
-            service_error_code="InternalError",
-            http_status_code=503,
-            expected_params=put_params,
-        )
+        for _ in range(2):
+            stubber.add_client_error(
+                "put_object",
+                service_error_code="InternalError",
+                http_status_code=503,
+                expected_params=put_params,
+            )
+            stubber.add_client_error(
+                "get_object",
+                service_error_code="NoSuchKey",
+                http_status_code=404,
+                expected_params={"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+            )
 
         with pytest.raises(LandingError) as error:
             storage.put(_RUN_URI, "part-0001.json", body)
@@ -237,7 +263,7 @@ def test_s3_storage_classifies_write_service_unavailable_separately() -> None:
         stubber.assert_no_pending_responses()
 
 
-def test_s3_storage_classifies_server_checksum_rejection_as_integrity_error() -> None:
+def test_s3_storage_retries_ambiguous_server_error_when_object_is_absent() -> None:
     client = _client()
     storage = S3RawStorage(client, bucket="phcol-raw")
     body = b"raw bytes"
@@ -252,7 +278,75 @@ def test_s3_storage_classifies_server_checksum_rejection_as_integrity_error() ->
     with Stubber(client) as stubber:
         stubber.add_client_error(
             "put_object",
-            service_error_code="BadDigest",
+            service_error_code="InternalError",
+            http_status_code=503,
+            expected_params=put_params,
+        )
+        stubber.add_client_error(
+            "get_object",
+            service_error_code="NoSuchKey",
+            http_status_code=404,
+            expected_params={"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+        stubber.add_response("put_object", {}, put_params)
+
+        storage.put(_RUN_URI, "part-0001.json", body)
+
+        stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_accepts_ambiguous_server_error_when_object_was_committed() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="InternalError",
+            http_status_code=503,
+            expected_params=put_params,
+        )
+        stubber.add_response(
+            "get_object",
+            {
+                "Body": StreamingBody(BytesIO(body), len(body)),
+                "ContentLength": len(body),
+            },
+            {"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+
+        storage.put(_RUN_URI, "part-0001.json", body)
+
+        stubber.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize("error_code", ["BadDigest", "XAmzContentChecksumMismatch"])
+def test_s3_storage_classifies_server_checksum_rejection_as_integrity_error(
+    error_code: str,
+) -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_object",
+            service_error_code=error_code,
             http_status_code=400,
             expected_params=put_params,
         )
@@ -284,6 +378,12 @@ def test_s3_storage_classifies_exhausted_conditional_conflicts_as_unavailable() 
                 http_status_code=409,
                 expected_params=put_params,
             )
+        stubber.add_client_error(
+            "get_object",
+            service_error_code="NoSuchKey",
+            http_status_code=404,
+            expected_params={"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
 
         with pytest.raises(LandingError) as error:
             storage.put(_RUN_URI, "part-0001.json", body)
