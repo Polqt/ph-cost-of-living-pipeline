@@ -244,7 +244,9 @@ class S3RawStorage:
         except (BotoCoreError, OSError) as e:
             raise StorageUnavailable(f"S3 cannot read {name}: {e}") from e
         except KeyError as e:
-            raise LandingError(f"S3 response is missing a required field for {name}") from e
+            raise LandingIntegrityError(
+                f"invalid S3 response missing a required field for {name}"
+            ) from e
 
     def object_uri(self, run_uri: str, name: str) -> str:
         return s3_uri(self.bucket, self._object_key(run_uri, name))

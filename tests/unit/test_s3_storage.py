@@ -192,6 +192,24 @@ def test_s3_storage_classifies_service_unavailable_separately() -> None:
         stubber.assert_no_pending_responses()
 
 
+def test_s3_storage_classifies_missing_response_body_as_integrity_error() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+
+    with Stubber(client) as stubber:
+        stubber.add_response(
+            "get_object",
+            {"ContentLength": 0},
+            {"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+
+        with pytest.raises(LandingIntegrityError) as error:
+            storage.read(_RUN_URI, "part-0001.json")
+
+        assert error.value.error_class == "landing_integrity_error"
+        stubber.assert_no_pending_responses()
+
+
 def test_s3_storage_classifies_write_service_unavailable_separately() -> None:
     client = _client()
     storage = S3RawStorage(client, bucket="phcol-raw")
