@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
@@ -13,7 +14,7 @@ from phcol.core.errors import InvalidRequest, LandingError, PipelineError
 from phcol.core.logs import log_context
 from phcol.db import load
 from phcol.pipeline.landing import RunLanding, read_landed
-from phcol.pipeline.storage import FilesystemRawStorage, RawStorage, run_folder
+from phcol.pipeline.storage import FilesystemRawStorage, RawStorage
 from phcol.psa import cpi
 from phcol.psa.client import Fetched, OpenStatClient
 
@@ -27,8 +28,15 @@ TABLE_PATH = f"{cpi.FOLDER}/{cpi.TABLE_FILE}"
 class RunResult:
     run_id: UUID
     status: str
-    landing_folder: Path
+    landing_uri: str
     counts: load.LoadCounts
+
+    @property
+    def landing_folder(self) -> Path:
+        """Backwards-compatible filesystem result for existing callers and runbooks."""
+        if urlsplit(self.landing_uri).scheme != "file":
+            raise ValueError("landing_folder is available only for filesystem landings")
+        return Path.from_uri(self.landing_uri)
 
 
 def ingest(
@@ -39,21 +47,28 @@ def ingest(
     database_url: str,
     landing_root: Path,
     http: httpx.Client,
+    storage: RawStorage | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RunResult:
     if dataset != cpi.DATASET:
         raise InvalidRequest(f"unknown dataset {dataset!r}; known: {cpi.DATASET}")
     cpi.validate_range(start, end)
     run_id, started = uuid4(), datetime.now(UTC)
+    selected_storage = storage if storage is not None else FilesystemRawStorage(landing_root)
     with log_context(run_id=str(run_id), dataset=dataset):
         log.info("run_started", extra={"start": start, "end": end})
         load.start_run(database_url, run_id, dataset, start, end)
         try:
-            folder = run_folder(landing_root, SOURCE, dataset, run_id, started)
-            storage = FilesystemRawStorage()
-            run_uri = folder.resolve().as_uri()
-            _extract(storage, run_uri, run_id, start, end, OpenStatClient(http, sleep=sleep))
-            counts = load_landed_run(storage, run_uri, run_id, dataset, database_url)
+            run_uri = selected_storage.new_run_uri(SOURCE, dataset, run_id, started)
+            _extract(
+                selected_storage,
+                run_uri,
+                run_id,
+                start,
+                end,
+                OpenStatClient(http, sleep=sleep),
+            )
+            counts = load_landed_run(selected_storage, run_uri, run_id, dataset, database_url)
         except Exception as e:
             error_class = _error_class(e)
             log.exception("run_failed", extra={"error_class": error_class})
@@ -64,7 +79,7 @@ def ingest(
             raise
         duration = (datetime.now(UTC) - started).total_seconds()
         log.info("run_finished", extra={"duration_s": duration})
-        return RunResult(run_id, "succeeded", folder, counts)
+        return RunResult(run_id, "succeeded", run_uri, counts)
 
 
 def _error_class(e: Exception) -> str:
@@ -202,24 +217,35 @@ def load_landed_run(
     return counts
 
 
-def replay(folder: Path, *, database_url: str) -> RunResult:
+def replay(
+    location: Path | str, *, database_url: str, storage: RawStorage | None = None
+) -> RunResult:
     """Rebuild raw from a complete landing; replay is for rebuilding, not rewinding."""
     dataset = cpi.DATASET
     run_id = uuid4()
-    storage = FilesystemRawStorage()
-    run_uri = folder.resolve().as_uri()
+    if isinstance(location, Path):
+        run_uri = location.resolve().as_uri()
+    elif location.startswith(("file://", "s3://")):
+        run_uri = location
+    else:
+        run_uri = Path(location).resolve().as_uri()
+    selected_storage = storage
+    if selected_storage is None:
+        if urlsplit(run_uri).scheme != "file":
+            raise InvalidRequest("S3 replay requires an explicitly configured storage client")
+        selected_storage = FilesystemRawStorage()
     with log_context(run_id=str(run_id), dataset=dataset):
         load.start_run(database_url, run_id, dataset, None, None, mode="replay")
         try:
-            manifest, _ = read_landed(storage, run_uri)
+            manifest, _ = read_landed(selected_storage, run_uri)
             if manifest.get("dataset") != dataset:
                 raise InvalidRequest(f"unknown dataset in landing {manifest.get('dataset')!r}")
             load.set_replay_source(database_url, run_id, UUID(manifest["run_id"]))
-            counts = load_landed_run(storage, run_uri, run_id, dataset, database_url)
+            counts = load_landed_run(selected_storage, run_uri, run_id, dataset, database_url)
         except Exception as e:
             try:
                 load.fail_run(database_url, run_id, _error_class(e), f"{type(e).__name__}: {e}")
             except Exception:
                 log.exception("run_failure_not_recorded")
             raise
-    return RunResult(run_id, "succeeded", folder, counts)
+    return RunResult(run_id, "succeeded", run_uri, counts)

@@ -28,6 +28,9 @@ class CorruptingStorage:
     def create_run(self, run_uri: str) -> None:
         self.storage.create_run(run_uri)
 
+    def new_run_uri(self, source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:
+        return self.storage.new_run_uri(source, dataset, run_id, started_at)
+
     def put(self, run_uri: str, name: str, data: bytes) -> None:
         self.storage.put(run_uri, name, data)
 

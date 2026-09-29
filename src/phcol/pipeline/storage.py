@@ -340,6 +340,21 @@ def run_folder(root: Path, source: str, dataset: str, run_id: UUID, started_at: 
     return root.joinpath(*run_key(source, dataset, run_id, started_at).split("/"))
 
 
+def storage_from_settings(settings: Settings) -> RawStorage:
+    if settings.raw_storage_backend == "s3":
+        return S3RawStorage.from_settings(settings)
+    return FilesystemRawStorage(settings.landing_root)
+
+
+def storage_for_uri(run_uri: str, settings: Settings) -> RawStorage:
+    scheme = urlsplit(run_uri).scheme
+    if scheme == "file":
+        return FilesystemRawStorage(settings.landing_root)
+    if scheme == "s3":
+        return S3RawStorage.from_settings(settings)
+    raise LandingError(f"unsupported landing URI scheme {scheme!r}")
+
+
 def object_key(run_key: str, name: str) -> str:
     """Return a safe object key below a run prefix."""
     _validate_key(run_key)

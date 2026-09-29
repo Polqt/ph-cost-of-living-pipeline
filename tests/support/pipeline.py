@@ -3,6 +3,7 @@ from pathlib import Path
 import psycopg
 
 from phcol.pipeline.ingest import RunResult, ingest
+from phcol.pipeline.storage import RawStorage
 from phcol.psa import client, cpi
 from tests.support.fake_pxweb import FakePxWeb
 
@@ -16,6 +17,7 @@ def run_ingest(
     *,
     start: str | None = None,
     end: str | None = None,
+    storage: RawStorage | None = None,
 ) -> RunResult:
     with client.new_http_client(transport=fake.transport()) as http:
         return ingest(
@@ -25,6 +27,7 @@ def run_ingest(
             database_url=db_url,
             landing_root=landing,
             http=http,
+            storage=storage,
             sleep=lambda _s: None,
         )
 

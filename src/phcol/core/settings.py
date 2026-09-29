@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     database_url: SecretStr  # contains the password; hidden from repr/logs
     landing_root: Path = Path("data/landing")
+    raw_storage_backend: Literal["filesystem", "s3"] = "filesystem"
     object_storage_endpoint_url: AnyHttpUrl | None = None
     object_storage_bucket: str = "phcol-raw"
     object_storage_region: str = "us-east-1"

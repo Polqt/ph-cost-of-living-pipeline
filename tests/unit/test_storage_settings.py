@@ -1,21 +1,35 @@
+from pathlib import Path
+from typing import Any
+
 import pytest
 from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
 from phcol.core.settings import Settings
-from phcol.pipeline.storage import S3RawStorage
+from phcol.pipeline.storage import (
+    FilesystemRawStorage,
+    S3RawStorage,
+    s3_uri,
+    storage_for_uri,
+    storage_from_settings,
+)
+
+
+def _settings(**values: object) -> Settings:
+    kwargs: Any = {
+        "database_url": SecretStr("postgresql://user:secret@localhost/db"),
+        "_env_file": None,
+        **values,
+    }
+    return Settings(**kwargs)
 
 
 def test_object_storage_credentials_must_be_configured_as_a_pair() -> None:
     with pytest.raises(ValidationError, match="must be configured together"):
-        Settings(
-            database_url=SecretStr("postgresql://user:secret@localhost/db"),
-            object_storage_access_key_id=SecretStr("access"),
-        )
+        _settings(object_storage_access_key_id=SecretStr("access"))
 
 
 def test_s3_storage_uses_endpoint_path_style_and_configured_timeouts() -> None:
-    settings = Settings(
-        database_url=SecretStr("postgresql://user:secret@localhost/db"),
+    settings = _settings(
         object_storage_endpoint_url=AnyHttpUrl("http://127.0.0.1:9000"),
         object_storage_bucket="phcol-raw",
         object_storage_access_key_id=SecretStr("local-access"),
@@ -35,8 +49,43 @@ def test_s3_storage_uses_endpoint_path_style_and_configured_timeouts() -> None:
     assert storage.client.meta.config.retries["total_max_attempts"] == 4
 
 
+def test_storage_factory_uses_the_configured_backend(tmp_path: Path) -> None:
+    filesystem_settings = _settings(
+        landing_root=tmp_path,
+    )
+    s3_settings = _settings(
+        raw_storage_backend="s3",
+        object_storage_endpoint_url=AnyHttpUrl("http://127.0.0.1:9000"),
+        object_storage_access_key_id=SecretStr("local-access"),
+        object_storage_secret_access_key=SecretStr("local-secret"),
+    )
+
+    filesystem = storage_from_settings(filesystem_settings)
+    s3 = storage_from_settings(s3_settings)
+
+    assert isinstance(filesystem, FilesystemRawStorage)
+    assert filesystem.root == tmp_path
+    assert isinstance(s3, S3RawStorage)
+
+
+def test_replay_backend_comes_from_landing_uri_scheme(tmp_path: Path) -> None:
+    settings = _settings(
+        raw_storage_backend="filesystem",
+        landing_root=tmp_path,
+        object_storage_endpoint_url=AnyHttpUrl("http://127.0.0.1:9000"),
+        object_storage_access_key_id=SecretStr("local-access"),
+        object_storage_secret_access_key=SecretStr("local-secret"),
+    )
+
+    filesystem = storage_for_uri((tmp_path / "run").as_uri(), settings)
+    s3 = storage_for_uri(s3_uri("phcol-raw", "source=psa/dataset=cpi/run=run-1"), settings)
+
+    assert isinstance(filesystem, FilesystemRawStorage)
+    assert isinstance(s3, S3RawStorage)
+
+
 def test_s3_storage_requires_an_explicit_endpoint_to_prevent_implicit_aws_use() -> None:
-    settings = Settings(database_url=SecretStr("postgresql://user:secret@localhost/db"))
+    settings = _settings()
 
     with pytest.raises(ValueError, match="PHCOL_OBJECT_STORAGE_ENDPOINT_URL"):
         S3RawStorage.from_settings(settings)
@@ -44,16 +93,12 @@ def test_s3_storage_requires_an_explicit_endpoint_to_prevent_implicit_aws_use() 
 
 def test_s3_endpoint_requires_explicit_credentials_to_prevent_aws_chain_fallback() -> None:
     with pytest.raises(ValidationError, match="are required with"):
-        Settings(
-            database_url=SecretStr("postgresql://user:secret@localhost/db"),
-            object_storage_endpoint_url=AnyHttpUrl("http://127.0.0.1:9000"),
-        )
+        _settings(object_storage_endpoint_url=AnyHttpUrl("http://127.0.0.1:9000"))
 
 
 def test_s3_endpoint_rejects_embedded_credentials() -> None:
     with pytest.raises(ValidationError, match="must not include credentials"):
-        Settings(
-            database_url=SecretStr("postgresql://user:secret@localhost/db"),
+        _settings(
             object_storage_endpoint_url=AnyHttpUrl("http://access:secret@127.0.0.1:9000"),
             object_storage_access_key_id=SecretStr("local-access"),
             object_storage_secret_access_key=SecretStr("local-secret"),

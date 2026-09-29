@@ -2,18 +2,25 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import psycopg
 import pytest
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from phcol.core.errors import ImmutableObjectCollision
 from phcol.core.settings import SettingsError, load_settings
+from phcol.db.migrate import migrate
+from phcol.pipeline.ingest import replay
 from phcol.pipeline.storage import S3RawStorage, parse_s3_uri, run_key, s3_uri
+from tests.support.fake_pxweb import FakePxWeb
+from tests.support.pipeline import SCOPE_2026, run_ingest, scalar
 
 _OBJECT_NAMES = ("payload.bin", "invalid-checksum.bin")
 pytestmark = pytest.mark.object_storage
@@ -127,6 +134,73 @@ def test_aistor_rejects_bad_checksum_and_preserves_immutable_bytes(
     assert error.value.response["Error"]["Code"] in {
         "BadDigest",
         "XAmzContentSHA256Mismatch",
+        "XAmzContentChecksumMismatch",
     }
     with pytest.raises(FileNotFoundError):
         storage.read(run_uri, "invalid-checksum.bin")
+
+
+def test_aistor_ingest_and_replay_round_trip_with_postgres(
+    local_s3_run: tuple[S3RawStorage, str], migrated_db: str, tmp_path: Path
+) -> None:
+    storage, _ = local_s3_run
+    fake = FakePxWeb()
+    result = run_ingest(fake, migrated_db, tmp_path, storage=storage)
+    assert result.landing_uri.startswith(f"s3://{storage.bucket}/source=psa/")
+    assert (
+        scalar(
+            migrated_db,
+            "SELECT landing_uri FROM raw.ingestion_run WHERE run_id = %s",
+            (result.run_id,),
+        )
+        == result.landing_uri
+    )
+    payload_count = scalar(
+        migrated_db,
+        "SELECT count(*) FROM raw.source_payload WHERE run_id = %s AND uri LIKE %s",
+        (result.run_id, f"s3://{storage.bucket}/%"),
+    )
+    assert isinstance(payload_count, int) and payload_count > 0
+    assert (
+        scalar(
+            migrated_db,
+            "SELECT count(*) FROM raw.psa_cpi_observation_version "
+            "WHERE superseded_by_run_id IS NULL",
+        )
+        == SCOPE_2026
+    )
+
+    request_count = len(fake.requests)
+    with psycopg.connect(migrated_db, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA raw CASCADE")
+    migrate(migrated_db)
+
+    try:
+        replayed = replay(result.landing_uri, database_url=migrated_db, storage=storage)
+        assert len(fake.requests) == request_count
+        assert (
+            scalar(migrated_db, "SELECT count(*) FROM raw.psa_cpi_observation_version")
+            == SCOPE_2026
+        )
+        assert (
+            scalar(
+                migrated_db,
+                "SELECT replay_of_run_id FROM raw.ingestion_run WHERE run_id = %s",
+                (replayed.run_id,),
+            )
+            == result.run_id
+        )
+        replay_payload_count = scalar(
+            migrated_db,
+            "SELECT count(*) FROM raw.source_payload WHERE run_id = %s AND uri LIKE %s",
+            (replayed.run_id, f"s3://{storage.bucket}/%"),
+        )
+        assert isinstance(replay_payload_count, int) and replay_payload_count > 0
+    finally:
+        manifest = json.loads(storage.read(result.landing_uri, "manifest.json"))
+        _, prefix = parse_s3_uri(result.landing_uri)
+        for entry in [*manifest["files"], {"name": "manifest.json"}]:
+            storage.client.delete_object(
+                Bucket=storage.bucket,
+                Key=f"{prefix}/{entry['name']}",
+            )

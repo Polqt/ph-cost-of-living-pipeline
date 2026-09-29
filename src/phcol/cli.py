@@ -11,6 +11,7 @@ from phcol.core.logs import configure_logging
 from phcol.core.settings import SettingsError, load_settings
 from phcol.db.migrate import migrate
 from phcol.pipeline.ingest import ingest, replay
+from phcol.pipeline.storage import storage_for_uri, storage_from_settings
 from phcol.psa import cpi
 from phcol.psa.client import new_http_client
 
@@ -32,7 +33,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     replay_cmd = commands.add_parser(
         "replay", help="rebuild raw from a landing; for rebuilding, not rewinding"
     )
-    replay_cmd.add_argument("--run-dir", required=True)
+    replay_cmd.add_argument(
+        "--run-uri",
+        "--run-dir",
+        dest="run_uri",
+        required=True,
+        help="completed file:// or s3:// landing URI (or a legacy local path)",
+    )
     args = parser.parse_args(argv)
 
     configure_logging()
@@ -47,6 +54,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             migrate(settings.database_url.get_secret_value())
         elif args.command == "ingest":
             cpi.validate_range(args.start, args.end)
+            storage = storage_from_settings(settings)
             with new_http_client() as http:
                 ingest(
                     args.dataset,
@@ -55,9 +63,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     database_url=settings.database_url.get_secret_value(),
                     landing_root=settings.landing_root,
                     http=http,
+                    storage=storage,
                 )
         elif args.command == "replay":
-            replay(Path(args.run_dir), database_url=settings.database_url.get_secret_value())
+            location = args.run_uri
+            if not location.startswith(("file://", "s3://")):
+                location = Path(location).resolve().as_uri()
+            storage = storage_for_uri(location, settings)
+            replay(location, database_url=settings.database_url.get_secret_value(), storage=storage)
     except InvalidRequest as e:
         print(f"phcol: {e}", file=sys.stderr)
         return EXIT_USAGE
