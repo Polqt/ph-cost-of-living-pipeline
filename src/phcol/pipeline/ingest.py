@@ -12,7 +12,8 @@ import psycopg
 from phcol.core.errors import InvalidRequest, LandingError, PipelineError
 from phcol.core.logs import log_context
 from phcol.db import load
-from phcol.pipeline.landing import RunLanding, read_landed, run_folder
+from phcol.pipeline.landing import RunLanding, read_landed
+from phcol.pipeline.storage import FilesystemRawStorage, RawStorage, run_folder
 from phcol.psa import cpi
 from phcol.psa.client import Fetched, OpenStatClient
 
@@ -49,8 +50,10 @@ def ingest(
         load.start_run(database_url, run_id, dataset, start, end)
         try:
             folder = run_folder(landing_root, SOURCE, dataset, run_id, started)
-            _extract(folder, run_id, start, end, OpenStatClient(http, sleep=sleep))
-            counts = load_landed_run(folder, run_id, dataset, database_url)
+            storage = FilesystemRawStorage()
+            run_uri = folder.resolve().as_uri()
+            _extract(storage, run_uri, run_id, start, end, OpenStatClient(http, sleep=sleep))
+            counts = load_landed_run(storage, run_uri, run_id, dataset, database_url)
         except Exception as e:
             error_class = _error_class(e)
             log.exception("run_failed", extra={"error_class": error_class})
@@ -73,9 +76,14 @@ def _error_class(e: Exception) -> str:
 
 
 def _extract(
-    folder: Path, run_id: UUID, start: str | None, end: str | None, source: OpenStatClient
+    storage: RawStorage,
+    run_uri: str,
+    run_id: UUID,
+    start: str | None,
+    end: str | None,
+    source: OpenStatClient,
 ) -> None:
-    landing = RunLanding.create(folder)
+    landing = RunLanding.create(storage, run_uri)
 
     def land(name: str, kind: str, fetched: Fetched) -> None:
         http = {
@@ -116,9 +124,11 @@ def _extract(
     log.info("manifest_written", extra={"files": len(landing.files)})
 
 
-def load_landed_run(folder: Path, run_id: UUID, dataset: str, database_url: str) -> load.LoadCounts:
-    """Validate and normalize a complete landed run from disk, then load it in one transaction."""
-    manifest, files = read_landed(folder)
+def load_landed_run(
+    storage: RawStorage, run_uri: str, run_id: UUID, dataset: str, database_url: str
+) -> load.LoadCounts:
+    """Validate and normalize a complete landed run, then load it in one transaction."""
+    manifest, files = read_landed(storage, run_uri)
     entries = manifest["files"]
     names = {entry["name"] for entry in entries}
     if len(names) != len(entries):
@@ -167,7 +177,7 @@ def load_landed_run(folder: Path, run_id: UUID, dataset: str, database_url: str)
         load.PayloadRow(
             file_name=e["name"],
             kind=e["kind"],
-            uri=(folder / e["name"]).resolve().as_uri(),
+            uri=storage.object_uri(run_uri, e["name"]),
             sha256=e["sha256"],
             size_bytes=e["size"],
             http_status=e["http"]["status"] if e["http"] else None,
@@ -179,7 +189,7 @@ def load_landed_run(folder: Path, run_id: UUID, dataset: str, database_url: str)
         database_url,
         run_id=run_id,
         dataset=dataset,
-        landing_uri=folder.resolve().as_uri(),
+        landing_uri=run_uri,
         payloads=payloads,
         observations=observations,
         quarantined=quarantine_rows,
@@ -196,14 +206,16 @@ def replay(folder: Path, *, database_url: str) -> RunResult:
     """Rebuild raw from a complete landing; replay is for rebuilding, not rewinding."""
     dataset = cpi.DATASET
     run_id = uuid4()
+    storage = FilesystemRawStorage()
+    run_uri = folder.resolve().as_uri()
     with log_context(run_id=str(run_id), dataset=dataset):
         load.start_run(database_url, run_id, dataset, None, None, mode="replay")
         try:
-            manifest, _ = read_landed(folder)
+            manifest, _ = read_landed(storage, run_uri)
             if manifest.get("dataset") != dataset:
                 raise InvalidRequest(f"unknown dataset in landing {manifest.get('dataset')!r}")
             load.set_replay_source(database_url, run_id, UUID(manifest["run_id"]))
-            counts = load_landed_run(folder, run_id, dataset, database_url)
+            counts = load_landed_run(storage, run_uri, run_id, dataset, database_url)
         except Exception as e:
             try:
                 load.fail_run(database_url, run_id, _error_class(e), f"{type(e).__name__}: {e}")

@@ -6,11 +6,11 @@ from uuid import UUID
 import pytest
 
 from phcol.core.errors import LandingError
-from phcol.pipeline.landing import (
-    RunLanding,
+from phcol.pipeline.landing import RunLanding, read_landed
+from phcol.pipeline.storage import (
+    FilesystemRawStorage,
     object_key,
     parse_s3_uri,
-    read_landed,
     run_folder,
     run_key,
     s3_uri,
@@ -130,7 +130,7 @@ def test_s3_uri_rejects_nonportable_keys(key: str) -> None:
 
 def test_run_landing_refuses_object_name_that_escapes_run_folder(tmp_path) -> None:
     folder = tmp_path / "landing"
-    landing = RunLanding.create(folder)
+    landing = RunLanding.create(FilesystemRawStorage(), folder.resolve().as_uri())
 
     with pytest.raises(LandingError, match="invalid landed filename"):
         landing.write("../outside.json", "data", b"payload")
@@ -163,7 +163,7 @@ def test_read_landed_rejects_backslash_filename_for_cross_platform_safety(tmp_pa
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     with pytest.raises(LandingError, match="invalid landed filename"):
-        read_landed(folder)
+        read_landed(FilesystemRawStorage(), folder.resolve().as_uri())
 
 
 def test_read_landed_accepts_existing_manifest_version_one(tmp_path) -> None:
@@ -191,7 +191,7 @@ def test_read_landed_accepts_existing_manifest_version_one(tmp_path) -> None:
     }
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-    actual_manifest, files = read_landed(folder)
+    actual_manifest, files = read_landed(FilesystemRawStorage(), folder.resolve().as_uri())
 
     assert actual_manifest["manifest_version"] == 1
     assert files == {"listing.json": payload}
