@@ -7,6 +7,49 @@ Set up PostgreSQL, load the scoped PSA CPI series, and verify an idempotent reru
 - Python 3.13+, [uv](https://docs.astral.sh/uv/), and Docker with Compose.
 - Network access to the PSA OpenSTAT API for ingestion.
 
+## Optional Airflow local runtime
+
+The Airflow profile is separate from ordinary pipeline development. It uses Airflow 3.3.2 with
+Python 3.13 and LocalExecutor. Airflow metadata lives in a dedicated `airflow` database on the
+existing PostgreSQL service; it does not share the warehouse database or schemas. The UI is bound
+to `127.0.0.1:${AIRFLOW_PORT}` (default `8080`) and local auth is disabled for this loopback-only
+development stack. If port 8080 is occupied, set `AIRFLOW_PORT=8081` in `.env`. Do not expose this
+profile to a network or use it as a production deployment.
+
+1. Ensure `.env` has PostgreSQL and AIStor credentials from `.env.example`. Generate a Fernet key
+   without printing it into a committed file, then place it in the ignored `.env` as
+   `AIRFLOW_FERNET_KEY`:
+
+   ```powershell
+   docker run --rm apache/airflow:3.3.2-python3.13 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+
+2. Start PostgreSQL, licensed AIStor, and the optional Airflow services. The Airflow task containers
+   use Compose service addresses (`postgres` and `minio`) rather than host `127.0.0.1`:
+
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml -f docker-compose.airflow.yml --profile airflow up -d --build
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml -f docker-compose.airflow.yml --profile airflow ps
+   ```
+
+   The Airflow metadata database is created idempotently before Airflow migrations run. PostgreSQL
+   must be healthy and AIStor must have its configured license. Airflow API health is available at
+   `http://127.0.0.1:${AIRFLOW_PORT}/api/v2/monitor/health`. The one-shot AIStor bucket-init service
+   shows `Exited (0)` after success; Airflow, PostgreSQL, AIStor, and the DAG processor remain up.
+
+3. Open the UI at `http://127.0.0.1:<AIRFLOW_PORT>` (default <http://127.0.0.1:8080>). In this
+   local-only profile, auth is disabled and every connection is an administrator. Do not bind it
+   beyond loopback. Ticket 01 does not add a DAG yet.
+
+4. Stop the orchestration stack while keeping database/object-storage volumes:
+
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.object-storage.yml -f docker-compose.airflow.yml --profile airflow down
+   ```
+
+   Airflow logs are stored in a named Docker volume. Do not use `down -v` unless intentionally
+   deleting local PostgreSQL, AIStor, and Airflow state.
+
 ## Steps
 
 1. Create local settings and replace the placeholder password:
