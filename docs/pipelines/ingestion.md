@@ -77,9 +77,11 @@ A `200` with an HTML error page is a validation failure, not a success.
 
 ## Recovery and replay
 
-- A landing is loadable only with a valid manifest, matching file sizes and SHA-256 values, and
-  every planned cell in the requested year range. Incomplete and corrupt folders stay on disk as
-  evidence and fail as `landing_failed`.
+- Each payload is read back and checked before it is added to the run manifest. The manifest is
+  written last; the complete manifest and every listed object's size and SHA-256 are checked again
+  before parsing or loading. Incomplete landings fail as `landing_incomplete`, bad manifest
+  structure as `invalid_manifest`, changed bytes as `landing_integrity_error`, and remote storage
+  failures as `storage_unavailable`. Partial objects remain for diagnosis and are never loaded.
 - Raw payload rows, quarantines, observation versions, and success metadata commit in one
   transaction. A load error rolls them all back; the separate failure update records the run as
   failed when PostgreSQL is available.

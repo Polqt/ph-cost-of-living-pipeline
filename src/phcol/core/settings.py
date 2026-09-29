@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Self
+from urllib.parse import urlsplit
 
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,6 +37,18 @@ class Settings(BaseSettings):
                 "PHCOL_OBJECT_STORAGE_SECRET_ACCESS_KEY are required with "
                 "PHCOL_OBJECT_STORAGE_ENDPOINT_URL"
             )
+        if self.object_storage_endpoint_url is not None:
+            endpoint = urlsplit(str(self.object_storage_endpoint_url))
+            if (
+                endpoint.username is not None
+                or endpoint.password is not None
+                or endpoint.query
+                or endpoint.fragment
+            ):
+                raise ValueError(
+                    "PHCOL_OBJECT_STORAGE_ENDPOINT_URL must not include credentials, "
+                    "query, or fragment"
+                )
         return self
 
 

@@ -41,5 +41,25 @@ class LandingError(PipelineError):
     error_class = "landing_failed"
 
 
+class StorageUnavailable(LandingError):
+    error_class = "storage_unavailable"
+
+
+class ImmutableObjectCollision(LandingError):
+    error_class = "immutable_collision"
+
+
+class LandingIncomplete(LandingError):
+    error_class = "landing_incomplete"
+
+
+class LandingIntegrityError(LandingError):
+    error_class = "landing_integrity_error"
+
+
+class InvalidManifest(LandingError):
+    error_class = "invalid_manifest"
+
+
 class QuarantineThresholdExceeded(PipelineError):
     error_class = "quarantine_threshold"

@@ -53,7 +53,7 @@ def test_replay_of_tampered_landing_fails_without_partial_load(
             migrated_db,
             "SELECT error_class FROM raw.ingestion_run WHERE mode = 'replay'",
         )
-        == "landing_failed"
+        == "landing_integrity_error"
     )
     assert (
         scalar(
@@ -79,7 +79,7 @@ def test_replay_without_manifest_is_recorded_as_landing_failure(
             migrated_db,
             "SELECT error_class FROM raw.ingestion_run WHERE mode = 'replay'",
         )
-        == "landing_failed"
+        == "landing_incomplete"
     )
     assert (
         scalar(

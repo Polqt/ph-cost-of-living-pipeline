@@ -48,3 +48,21 @@ def test_s3_endpoint_requires_explicit_credentials_to_prevent_aws_chain_fallback
             database_url=SecretStr("postgresql://user:secret@localhost/db"),
             object_storage_endpoint_url=AnyHttpUrl("http://127.0.0.1:9000"),
         )
+
+
+def test_s3_endpoint_rejects_embedded_credentials() -> None:
+    with pytest.raises(ValidationError, match="must not include credentials"):
+        Settings(
+            database_url=SecretStr("postgresql://user:secret@localhost/db"),
+            object_storage_endpoint_url=AnyHttpUrl("http://access:secret@127.0.0.1:9000"),
+            object_storage_access_key_id=SecretStr("local-access"),
+            object_storage_secret_access_key=SecretStr("local-secret"),
+        )
+
+    with pytest.raises(ValueError, match="must not include credentials"):
+        S3RawStorage.from_config(
+            bucket="phcol-raw",
+            endpoint_url="http://access:secret@127.0.0.1:9000",
+            access_key_id="local-access",
+            secret_access_key="local-secret",
+        )

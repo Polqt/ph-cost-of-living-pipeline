@@ -21,6 +21,37 @@ from phcol.pipeline.storage import (
 RUN_ID = UUID("7cd6a42d-8864-4c08-9e1c-21d4cd80f324")
 
 
+class CorruptingStorage:
+    def __init__(self) -> None:
+        self.storage = FilesystemRawStorage()
+
+    def create_run(self, run_uri: str) -> None:
+        self.storage.create_run(run_uri)
+
+    def put(self, run_uri: str, name: str, data: bytes) -> None:
+        self.storage.put(run_uri, name, data)
+
+    def read(self, run_uri: str, name: str) -> bytes:
+        data = self.storage.read(run_uri, name)
+        return b"corrupt" if name != "manifest.json" else data
+
+    def object_uri(self, run_uri: str, name: str) -> str:
+        return self.storage.object_uri(run_uri, name)
+
+
+class CorruptAfterFirstReadStorage(CorruptingStorage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.payload_reads = 0
+
+    def read(self, run_uri: str, name: str) -> bytes:
+        data = self.storage.read(run_uri, name)
+        if name == "manifest.json":
+            return data
+        self.payload_reads += 1
+        return b"corrupt" if self.payload_reads > 1 else data
+
+
 def test_run_key_preserves_layout_and_uses_utc() -> None:
     started_at = datetime(2024, 1, 1, 3, 0, tzinfo=timezone(timedelta(hours=8)))
 
@@ -139,6 +170,18 @@ def test_run_landing_refuses_object_name_that_escapes_run_folder(tmp_path: Path)
     assert not (tmp_path / "outside.json").exists()
 
 
+def test_run_landing_rejects_bytes_that_change_after_storage_write(tmp_path: Path) -> None:
+    storage = CorruptingStorage()
+    run_uri = (tmp_path / "landing").resolve().as_uri()
+    landing = RunLanding.create(storage, run_uri)
+
+    with pytest.raises(LandingError, match="read-back"):
+        landing.write("listing.json", "listing", b"source bytes")
+
+    assert landing.files == []
+    assert not (tmp_path / "landing" / "manifest.json").exists()
+
+
 def test_read_landed_rejects_backslash_filename_for_cross_platform_safety(
     tmp_path: Path,
 ) -> None:
@@ -160,6 +203,7 @@ def test_read_landed_rejects_backslash_filename_for_cross_platform_safety(
                 "kind": "data",
                 "sha256": hashlib.sha256(payload).hexdigest(),
                 "size": len(payload),
+                "http": None,
             }
         ],
     }
@@ -198,3 +242,96 @@ def test_read_landed_accepts_existing_manifest_version_one(tmp_path: Path) -> No
 
     assert actual_manifest["manifest_version"] == 1
     assert files == {"listing.json": payload}
+
+
+@pytest.mark.parametrize("manifest_bytes", [b"[]", b"\xff"])
+def test_read_landed_classifies_invalid_manifest_json(
+    tmp_path: Path, manifest_bytes: bytes
+) -> None:
+    folder = tmp_path / "landing"
+    folder.mkdir()
+    (folder / "manifest.json").write_bytes(manifest_bytes)
+
+    with pytest.raises(LandingError) as error:
+        read_landed(FilesystemRawStorage(), folder.resolve().as_uri())
+
+    assert error.value.error_class == "invalid_manifest"
+
+
+def test_read_landed_classifies_payload_checksum_mismatch(tmp_path: Path) -> None:
+    folder = tmp_path / "landing"
+    folder.mkdir()
+    (folder / "listing.json").write_bytes(b"source bytes")
+    manifest = {
+        "manifest_version": 1,
+        "run_id": str(RUN_ID),
+        "dataset": "psa_cpi_2018_newgeo",
+        "requested_start": None,
+        "requested_end": None,
+        "resolved_years": [],
+        "requests_made": 1,
+        "files": [
+            {
+                "name": "listing.json",
+                "kind": "listing",
+                "sha256": "0" * 64,
+                "size": len(b"source bytes"),
+                "http": None,
+            }
+        ],
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(LandingError, match="checksum mismatch") as error:
+        read_landed(FilesystemRawStorage(), folder.resolve().as_uri())
+
+    assert error.value.error_class == "landing_integrity_error"
+
+
+def test_read_landed_classifies_missing_listed_object_as_incomplete(tmp_path: Path) -> None:
+    folder = tmp_path / "landing"
+    folder.mkdir()
+    manifest = {
+        "manifest_version": 1,
+        "run_id": str(RUN_ID),
+        "dataset": "psa_cpi_2018_newgeo",
+        "requested_start": None,
+        "requested_end": None,
+        "resolved_years": [],
+        "requests_made": 1,
+        "files": [
+            {
+                "name": "listing.json",
+                "kind": "listing",
+                "sha256": hashlib.sha256(b"source bytes").hexdigest(),
+                "size": len(b"source bytes"),
+                "http": None,
+            }
+        ],
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(LandingError, match="manifest-listed object missing") as error:
+        read_landed(FilesystemRawStorage(), folder.resolve().as_uri())
+
+    assert error.value.error_class == "landing_incomplete"
+
+
+def test_write_manifest_verifies_all_landed_objects_after_manifest_write(tmp_path: Path) -> None:
+    storage = CorruptAfterFirstReadStorage()
+    run_uri = (tmp_path / "landing").resolve().as_uri()
+    landing = RunLanding.create(storage, run_uri)
+    landing.write("listing.json", "listing", b"source bytes")
+
+    with pytest.raises(LandingError, match="checksum mismatch") as error:
+        landing.write_manifest(
+            run_id=str(RUN_ID),
+            dataset="psa_cpi_2018_newgeo",
+            requested_start=None,
+            requested_end=None,
+            resolved_years=[],
+            requests_made=1,
+        )
+
+    assert error.value.error_class == "landing_integrity_error"
+    assert (tmp_path / "landing" / "manifest.json").exists()

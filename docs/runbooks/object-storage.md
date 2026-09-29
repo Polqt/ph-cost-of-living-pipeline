@@ -1,0 +1,94 @@
+# Local object storage
+
+**Symptoms:** ingestion cannot write or replay from an `s3://` landing URI.
+
+**Impact:** object-backed ingestion and replay are unavailable. Existing `file://` landings remain
+readable through the filesystem backend.
+
+## Prerequisites
+
+- Docker Compose v2.
+- A MinIO AIStor Free license file. Obtain it from MinIO and save it as
+  `secrets/aistor.license`; this directory and `*.license` files are ignored by git.
+- Non-default local root credentials in `.env`. Use alphanumeric characters so the Compose client
+  alias can safely pass them in its endpoint URL.
+
+AIStor is enabled through the `object-storage` Compose profile so PostgreSQL-only work does not
+require the AIStor license.
+
+## Start and verify
+
+1. Create local settings from the example if `.env` does not exist. If it already exists, merge
+   these new variables into it rather than overwriting your existing credentials:
+
+   ```powershell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   ```
+
+   Set `AISTOR_LICENSE_FILE` to the local license path if it differs from the example. Set
+   `PHCOL_OBJECT_STORAGE_ACCESS_KEY_ID` and `PHCOL_OBJECT_STORAGE_SECRET_ACCESS_KEY` to the access
+   key and secret of a dedicated AIStor application user; do not use the root account for ingestion.
+
+2. Start PostgreSQL, AIStor, and the readiness probe. The probe uses AIStor's unauthenticated
+   `/minio/health/ready` endpoint. The API and Console ports bind to loopback only.
+
+   ```powershell
+   docker compose --profile object-storage up -d --wait postgres minio minio-healthcheck
+   ```
+
+3. Create the development bucket. This step is idempotent and uses the AIStor root account only for
+   bucket administration.
+
+   ```powershell
+   docker compose --profile object-storage run --rm minio-bucket-init
+   ```
+
+4. Verify readiness and the bucket initializer:
+
+   ```powershell
+   docker compose --profile object-storage ps
+   docker compose --profile object-storage logs minio-bucket-init
+   curl.exe --fail --silent --show-error http://127.0.0.1:9000/minio/health/ready
+   ```
+
+   The readiness endpoint should return HTTP 200. The initializer should report that
+   `phcol-raw` was created or already exists.
+
+5. Open `http://127.0.0.1:9001`, sign in with the local root credentials, and create a dedicated
+   application user with read/write access to `phcol-raw`. Set that user's credentials in the two
+   `PHCOL_OBJECT_STORAGE_*` fields in `.env`. Keep those credentials separate from the root account.
+
+6. Start the pipeline's locked environment and run the local checks:
+
+   ```powershell
+   uv sync --locked
+   uv run ruff check .
+   uv run mypy src tests
+   uv run pytest -m "not live"
+   ```
+
+The host-run CLI uses `http://127.0.0.1:9000`. Containers on the Compose network use `http://minio:9000`.
+The Console is available at `http://127.0.0.1:9001`.
+
+## Stop and preserve data
+
+```powershell
+docker compose stop minio minio-healthcheck postgres
+```
+
+AIStor objects and PostgreSQL data live in named Docker volumes and survive a stop or ordinary
+`docker compose down`. `docker compose down -v` deletes those volumes and all local development data.
+
+## Troubleshoot
+
+- If the AIStor container does not start, check `docker compose logs minio` for license path,
+  permission, or license validity errors. The license file must exist at the configured host path.
+- If the readiness probe stays unhealthy, inspect both `minio-healthcheck` and `minio` logs before
+  running the bucket initializer.
+- If the initializer reports an access or license error, check the root credentials and AIStor
+  license; the application user's credentials are not used by this step.
+- If ingestion reports access denied, confirm the application user has read/write access to
+  `phcol-raw` and the `.env` application credentials match that user.
+
+This local single-resource setup is for development and testing. It does not provide production
+availability or failover.

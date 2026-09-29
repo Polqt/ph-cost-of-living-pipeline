@@ -11,6 +11,7 @@ before that milestone closes.
 | Runbook | Written in | Covers |
 |---|---|---|
 | [local-development.md](local-development.md) | M1 | Set up env, start Postgres, migrate, ingest, verify counts, replay, run tests |
+| [object-storage.md](object-storage.md) | M3A | Start local AIStor, initialize the bucket, verify health and credentials |
 | [source-schema-change.md](source-schema-change.md) | M1 | Contract failure, Cloudflare block, incomplete landing, or unknown run outcome |
 
 ## Planned

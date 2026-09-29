@@ -15,7 +15,11 @@ from botocore.client import BaseClient  # type: ignore[import-untyped]
 from botocore.config import Config  # type: ignore[import-untyped]
 from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[import-untyped]
 
-from phcol.core.errors import LandingError
+from phcol.core.errors import (
+    ImmutableObjectCollision,
+    LandingError,
+    StorageUnavailable,
+)
 from phcol.core.settings import Settings
 
 _BUCKET_NAME = re.compile(r"(?=.{3,63}$)(?!\d+\.\d+\.\d+\.\d+$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])$")
@@ -44,8 +48,10 @@ class FilesystemRawStorage:
         try:
             folder.parent.mkdir(parents=True, exist_ok=True)
             folder.mkdir()
+        except FileExistsError as e:
+            raise ImmutableObjectCollision(f"filesystem run folder already exists: {folder}") from e
         except OSError as e:
-            raise LandingError(f"cannot create run folder {folder}: {e}") from e
+            raise StorageUnavailable(f"cannot create run folder {folder}: {e}") from e
 
     def put(self, run_uri: str, name: str, data: bytes) -> None:
         try:
@@ -58,15 +64,24 @@ class FilesystemRawStorage:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
+        except FileExistsError as e:
+            raise ImmutableObjectCollision(
+                f"immutable filesystem object collision for {name}"
+            ) from e
         except OSError as e:
-            raise LandingError(f"cannot write {name}: {e}") from e
+            raise StorageUnavailable(f"cannot write {name}: {e}") from e
 
     def read(self, run_uri: str, name: str) -> bytes:
         try:
             _validate_storage_name(name)
         except ValueError as e:
             raise LandingError(str(e)) from e
-        return (self._run_folder(run_uri) / name).read_bytes()
+        try:
+            return (self._run_folder(run_uri) / name).read_bytes()
+        except FileNotFoundError:
+            raise
+        except OSError as e:
+            raise StorageUnavailable(f"cannot read {name}: {e}") from e
 
     def object_uri(self, run_uri: str, name: str) -> str:
         try:
@@ -108,6 +123,16 @@ class S3RawStorage:
         request_max_attempts: int = 3,
     ) -> S3RawStorage:
         _validate_bucket_name(bucket)
+        endpoint_parts = urlsplit(endpoint_url)
+        if (
+            endpoint_parts.scheme not in {"http", "https"}
+            or not endpoint_parts.netloc
+            or endpoint_parts.username is not None
+            or endpoint_parts.password is not None
+            or endpoint_parts.query
+            or endpoint_parts.fragment
+        ):
+            raise ValueError("S3 endpoint URL must not include credentials, query, or fragment")
         client = boto3.client(
             "s3",
             endpoint_url=endpoint_url,
@@ -172,19 +197,26 @@ class S3RawStorage:
                     return
                 if (status == 409 or code == "ConditionalRequestConflict") and attempt == 0:
                     continue
-                raise LandingError(f"S3 cannot write {name}: {code or status}") from e
+                error = (
+                    StorageUnavailable if _is_storage_unavailable(status, code) else LandingError
+                )
+                raise error(f"S3 cannot write {name}: {code or status}") from e
             except BotoCoreError as e:
                 try:
                     existing = self.read(run_uri, name)
                 except FileNotFoundError:
                     if attempt == 0:
                         continue
+                except StorageUnavailable as read_error:
+                    raise StorageUnavailable(
+                        f"cannot confirm S3 write for {name}: {read_error}"
+                    ) from e
                 except LandingError as read_error:
                     raise LandingError(f"cannot confirm S3 write for {name}: {read_error}") from e
                 else:
                     self._require_same_bytes(name, existing, data)
                     return
-                raise LandingError(f"S3 write outcome is unknown for {name}: {e}") from e
+                raise StorageUnavailable(f"S3 write outcome is unknown for {name}: {e}") from e
 
     def read(self, run_uri: str, name: str) -> bytes:
         key = self._object_key(run_uri, name)
@@ -202,9 +234,12 @@ class S3RawStorage:
                 raise FileNotFoundError(
                     f"S3 object not found: {self.object_uri(run_uri, name)}"
                 ) from e
-            raise LandingError(f"S3 cannot read {name}: {code or status}") from e
-        except (BotoCoreError, OSError, KeyError) as e:
-            raise LandingError(f"S3 cannot read {name}: {e}") from e
+            error = StorageUnavailable if _is_storage_unavailable(status, code) else LandingError
+            raise error(f"S3 cannot read {name}: {code or status}") from e
+        except (BotoCoreError, OSError) as e:
+            raise StorageUnavailable(f"S3 cannot read {name}: {e}") from e
+        except KeyError as e:
+            raise LandingError(f"S3 response is missing a required field for {name}") from e
 
     def object_uri(self, run_uri: str, name: str) -> str:
         return s3_uri(self.bucket, self._object_key(run_uri, name))
@@ -236,7 +271,18 @@ class S3RawStorage:
     @staticmethod
     def _require_same_bytes(name: str, existing: bytes, expected: bytes) -> None:
         if existing != expected:
-            raise LandingError(f"immutable S3 object collision for {name}")
+            raise ImmutableObjectCollision(f"immutable S3 object collision for {name}")
+
+
+def _is_storage_unavailable(status: object, code: object) -> bool:
+    return (isinstance(status, int) and (status in {408, 409, 429} or status >= 500)) or code in {
+        "ConditionalRequestConflict",
+        "RequestTimeout",
+        "RequestTimeoutException",
+        "SlowDown",
+        "Throttling",
+        "ThrottlingException",
+    }
 
 
 def run_key(source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:

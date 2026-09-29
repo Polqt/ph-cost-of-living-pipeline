@@ -142,9 +142,10 @@ def test_s3_storage_rejects_different_bytes_at_an_existing_key() -> None:
             {"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
         )
 
-        with pytest.raises(LandingError, match="immutable S3 object collision"):
+        with pytest.raises(LandingError, match="immutable S3 object collision") as error:
             storage.put(_RUN_URI, "part-0001.json", expected)
 
+        assert error.value.error_class == "immutable_collision"
         stubber.assert_no_pending_responses()
 
 
@@ -169,6 +170,80 @@ def test_s3_storage_distinguishes_missing_object_from_missing_bucket(
         with pytest.raises(exception):
             storage.read(_RUN_URI, "missing.json")
 
+        stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_classifies_service_unavailable_separately() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "get_object",
+            service_error_code="InternalError",
+            http_status_code=503,
+            expected_params={"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+
+        with pytest.raises(LandingError) as error:
+            storage.read(_RUN_URI, "part-0001.json")
+
+        assert error.value.error_class == "storage_unavailable"
+        stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_classifies_write_service_unavailable_separately() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="InternalError",
+            http_status_code=503,
+            expected_params=put_params,
+        )
+
+        with pytest.raises(LandingError) as error:
+            storage.put(_RUN_URI, "part-0001.json", body)
+
+        assert error.value.error_class == "storage_unavailable"
+        stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_classifies_exhausted_conditional_conflicts_as_unavailable() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        for _ in range(2):
+            stubber.add_client_error(
+                "put_object",
+                service_error_code="ConditionalRequestConflict",
+                http_status_code=409,
+                expected_params=put_params,
+            )
+
+        with pytest.raises(LandingError) as error:
+            storage.put(_RUN_URI, "part-0001.json", body)
+
+        assert error.value.error_class == "storage_unavailable"
         stubber.assert_no_pending_responses()
 
 
