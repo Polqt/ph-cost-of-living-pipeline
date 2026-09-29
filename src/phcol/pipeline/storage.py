@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+import base64
+import hashlib
 import os
 import re
 from datetime import UTC, datetime
@@ -6,10 +10,18 @@ from typing import Protocol
 from urllib.parse import quote, unquote, urlsplit
 from uuid import UUID
 
+import boto3  # type: ignore[import-untyped]
+from botocore.client import BaseClient  # type: ignore[import-untyped]
+from botocore.config import Config  # type: ignore[import-untyped]
+from botocore.exceptions import BotoCoreError, ClientError  # type: ignore[import-untyped]
+
 from phcol.core.errors import LandingError
+from phcol.core.settings import Settings
 
 _BUCKET_NAME = re.compile(r"(?=.{3,63}$)(?!\d+\.\d+\.\d+\.\d+$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])$")
 MANIFEST = "manifest.json"
+# S3 PutObject is limited to 5 GB; larger payloads need a separately designed multipart flow.
+MAX_SINGLE_PUT_BYTES = 5_000_000_000
 
 
 class RawStorage(Protocol):
@@ -72,6 +84,159 @@ class FilesystemRawStorage:
             return Path.from_uri(run_uri)
         except (TypeError, ValueError) as e:
             raise LandingError(f"invalid filesystem run URI {run_uri!r}: {e}") from e
+
+
+class S3RawStorage:
+    """S3-compatible storage using create-only single-request object writes."""
+
+    def __init__(self, client: BaseClient, bucket: str) -> None:
+        _validate_bucket_name(bucket)
+        self.client = client
+        self.bucket = bucket
+
+    @classmethod
+    def from_config(
+        cls,
+        *,
+        bucket: str,
+        endpoint_url: str,
+        region: str = "us-east-1",
+        access_key_id: str,
+        secret_access_key: str,
+        connect_timeout: float = 5,
+        read_timeout: float = 30,
+        request_max_attempts: int = 3,
+    ) -> S3RawStorage:
+        _validate_bucket_name(bucket)
+        client = boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            region_name=region,
+            aws_access_key_id=access_key_id,
+            aws_secret_access_key=secret_access_key,
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                connect_timeout=connect_timeout,
+                read_timeout=read_timeout,
+                retries={"total_max_attempts": request_max_attempts, "mode": "standard"},
+            ),
+        )
+        return cls(client, bucket)
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> S3RawStorage:
+        if settings.object_storage_endpoint_url is None:
+            raise ValueError("PHCOL_OBJECT_STORAGE_ENDPOINT_URL must be configured for S3 storage")
+        if (
+            settings.object_storage_access_key_id is None
+            or settings.object_storage_secret_access_key is None
+        ):
+            raise ValueError("S3 endpoint credentials must be configured explicitly")
+        return cls.from_config(
+            bucket=settings.object_storage_bucket,
+            endpoint_url=str(settings.object_storage_endpoint_url),
+            region=settings.object_storage_region,
+            access_key_id=settings.object_storage_access_key_id.get_secret_value(),
+            secret_access_key=settings.object_storage_secret_access_key.get_secret_value(),
+            connect_timeout=settings.object_storage_connect_timeout_seconds,
+            read_timeout=settings.object_storage_read_timeout_seconds,
+            request_max_attempts=settings.object_storage_request_max_attempts,
+        )
+
+    def create_run(self, run_uri: str) -> None:
+        self._run_key(run_uri)
+
+    def put(self, run_uri: str, name: str, data: bytes) -> None:
+        if len(data) > MAX_SINGLE_PUT_BYTES:
+            raise LandingError(
+                f"object {name} exceeds the single-PutObject limit of {MAX_SINGLE_PUT_BYTES} bytes"
+            )
+        key = self._object_key(run_uri, name)
+        checksum = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+        for attempt in range(2):
+            try:
+                self.client.put_object(
+                    Bucket=self.bucket,
+                    Key=key,
+                    Body=data,
+                    IfNoneMatch="*",
+                    ChecksumSHA256=checksum,
+                )
+                return
+            except ClientError as e:
+                status = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                code = e.response.get("Error", {}).get("Code")
+                if status == 412 or code in {"PreconditionFailed", "412"}:
+                    self._accept_matching_existing(run_uri, name, data)
+                    return
+                if (status == 409 or code == "ConditionalRequestConflict") and attempt == 0:
+                    continue
+                raise LandingError(f"S3 cannot write {name}: {code or status}") from e
+            except BotoCoreError as e:
+                try:
+                    existing = self.read(run_uri, name)
+                except FileNotFoundError:
+                    if attempt == 0:
+                        continue
+                except LandingError as read_error:
+                    raise LandingError(f"cannot confirm S3 write for {name}: {read_error}") from e
+                else:
+                    self._require_same_bytes(name, existing, data)
+                    return
+                raise LandingError(f"S3 write outcome is unknown for {name}: {e}") from e
+
+    def read(self, run_uri: str, name: str) -> bytes:
+        key = self._object_key(run_uri, name)
+        try:
+            response = self.client.get_object(Bucket=self.bucket, Key=key)
+            body = response["Body"]
+            try:
+                return bytes(body.read())
+            finally:
+                body.close()
+        except ClientError as e:
+            code = e.response.get("Error", {}).get("Code")
+            status = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if code in {"NoSuchKey", "NotFound", "404"}:
+                raise FileNotFoundError(
+                    f"S3 object not found: {self.object_uri(run_uri, name)}"
+                ) from e
+            raise LandingError(f"S3 cannot read {name}: {code or status}") from e
+        except (BotoCoreError, OSError, KeyError) as e:
+            raise LandingError(f"S3 cannot read {name}: {e}") from e
+
+    def object_uri(self, run_uri: str, name: str) -> str:
+        return s3_uri(self.bucket, self._object_key(run_uri, name))
+
+    def _run_key(self, run_uri: str) -> str:
+        try:
+            bucket, key = parse_s3_uri(run_uri)
+        except ValueError as e:
+            raise LandingError(str(e)) from e
+        if bucket != self.bucket:
+            raise LandingError(f"S3 run URI bucket {bucket!r} does not match configured bucket")
+        return key
+
+    def _object_key(self, run_uri: str, name: str) -> str:
+        if name == MANIFEST:
+            return f"{self._run_key(run_uri)}/{MANIFEST}"
+        try:
+            return object_key(self._run_key(run_uri), name)
+        except ValueError as e:
+            raise LandingError(str(e)) from e
+
+    def _accept_matching_existing(self, run_uri: str, name: str, data: bytes) -> None:
+        try:
+            existing = self.read(run_uri, name)
+        except FileNotFoundError as e:
+            raise LandingError(f"S3 conditional write failed but {name} is missing") from e
+        self._require_same_bytes(name, existing, data)
+
+    @staticmethod
+    def _require_same_bytes(name: str, existing: bytes, expected: bytes) -> None:
+        if existing != expected:
+            raise LandingError(f"immutable S3 object collision for {name}")
 
 
 def run_key(source: str, dataset: str, run_id: UUID, started_at: datetime) -> str:

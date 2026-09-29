@@ -1,6 +1,7 @@
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -31,7 +32,7 @@ def test_run_key_preserves_layout_and_uses_utc() -> None:
     )
 
 
-def test_run_folder_uses_the_same_logical_key(tmp_path) -> None:
+def test_run_folder_uses_the_same_logical_key(tmp_path: Path) -> None:
     started_at = datetime(2024, 1, 1, 0, 0, tzinfo=UTC)
 
     folder = run_folder(tmp_path, "psa", "psa_cpi_2018_newgeo", RUN_ID, started_at)
@@ -128,7 +129,7 @@ def test_s3_uri_rejects_nonportable_keys(key: str) -> None:
         s3_uri("phcol-raw", key)
 
 
-def test_run_landing_refuses_object_name_that_escapes_run_folder(tmp_path) -> None:
+def test_run_landing_refuses_object_name_that_escapes_run_folder(tmp_path: Path) -> None:
     folder = tmp_path / "landing"
     landing = RunLanding.create(FilesystemRawStorage(), folder.resolve().as_uri())
 
@@ -138,7 +139,9 @@ def test_run_landing_refuses_object_name_that_escapes_run_folder(tmp_path) -> No
     assert not (tmp_path / "outside.json").exists()
 
 
-def test_read_landed_rejects_backslash_filename_for_cross_platform_safety(tmp_path) -> None:
+def test_read_landed_rejects_backslash_filename_for_cross_platform_safety(
+    tmp_path: Path,
+) -> None:
     folder = tmp_path / "landing"
     folder.mkdir()
     name = r"..\outside.json"
@@ -166,7 +169,7 @@ def test_read_landed_rejects_backslash_filename_for_cross_platform_safety(tmp_pa
         read_landed(FilesystemRawStorage(), folder.resolve().as_uri())
 
 
-def test_read_landed_accepts_existing_manifest_version_one(tmp_path) -> None:
+def test_read_landed_accepts_existing_manifest_version_one(tmp_path: Path) -> None:
     folder = tmp_path / "landing"
     folder.mkdir()
     payload = b"source-native payload bytes"
