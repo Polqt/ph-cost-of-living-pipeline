@@ -39,8 +39,8 @@ alerting are not implemented.
 | Python project, local PostgreSQL (Docker Compose), migrations, CI | CURRENT |
 | PSA CPI ingestion | CURRENT (M1B complete) |
 | dbt | CURRENT (PostgreSQL models and tests) |
-| Filesystem raw storage | CURRENT (legacy runs remain replayable) |
-| S3-compatible storage / local AIStor | IMPLEMENTED; local AIStor/PostgreSQL tests pass |
+| Filesystem raw storage | CURRENT (default backend; no license needed) |
+| S3-compatible storage / local AIStor | IMPLEMENTED; opt-in, needs an AIStor license (ADR-010) |
 | Airflow | CURRENT (optional local PSA CPI orchestration; M3B) |
 | Metabase / AWS S3 / Snowflake | PLANNED |
 | PySpark, Databricks, Delta Lake | EXPERIMENTAL (learning lab) |

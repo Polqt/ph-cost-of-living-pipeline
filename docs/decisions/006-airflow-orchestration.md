@@ -7,6 +7,9 @@ Accepted
 The owner approved these decisions with the M3B ticket plan: the monthly schedule, one retry for
 ingestion and dbt, LocalExecutor, and the BSP-ingestion prerequisite for BSP orchestration.
 
+Note (2026-09-30): the ingestion timeout is now 60 minutes, not 45, so it exceeds worst-case PSA
+HTTP retries (about 50 minutes per year of scope). The stale-run threshold is 120 minutes.
+
 ## Context
 
 The PSA CPI application already owns extraction, raw landing, validation, versioned PostgreSQL

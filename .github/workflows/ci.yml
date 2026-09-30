@@ -49,21 +49,29 @@ jobs:
       - name: Run Python and PostgreSQL-backed dbt tests
         run: uv run pytest -m "not live"
 
+  aistor-license:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - id: check
+        env:
+          AISTOR_LICENSE_B64: ${{ secrets.AISTOR_LICENSE_B64 }}
+        run: echo "present=${{ env.AISTOR_LICENSE_B64 != '' }}" >> "$GITHUB_OUTPUT"
+
   object-storage:
+    # Shows as skipped (not green) without the AIStor license secret, e.g. on fork PRs (ADR-010).
+    needs: aistor-license
+    if: ${{ needs.aistor-license.outputs.present == 'true' }}
     runs-on: ubuntu-latest
     env:
       AISTOR_LICENSE_B64: ${{ secrets.AISTOR_LICENSE_B64 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Explain skipped AIStor verification
-        if: ${{ env.AISTOR_LICENSE_B64 == '' }}
-        run: echo "AIStor integration skipped; configure the AISTOR_LICENSE_B64 repository secret."
       - uses: astral-sh/setup-uv@v6
-        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
         with:
           python-version: "3.13"
       - name: Configure local AIStor test environment
-        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
         shell: bash
         run: |
           mkdir -p secrets
@@ -95,13 +103,10 @@ jobs:
           PHCOL_OBJECT_STORAGE_REQUEST_MAX_ATTEMPTS=1
           EOF
       - name: Start PostgreSQL and AIStor
-        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
         run: docker compose -f docker-compose.yml -f docker-compose.object-storage.yml up -d --wait postgres minio minio-healthcheck
       - name: Create AIStor test bucket
-        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
         run: docker compose -f docker-compose.yml -f docker-compose.object-storage.yml run --rm minio-bucket-init
       - name: Create bucket-scoped AIStor test user
-        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
         shell: bash
         run: |
           app_secret="$(sed -n 's/^PHCOL_OBJECT_STORAGE_SECRET_ACCESS_KEY=//p' .env)"
@@ -115,7 +120,6 @@ jobs:
           mc admin policy attach local phcol-raw-access --user phcol-app
             '
       - name: Install and run real AIStor plus PostgreSQL integration tests
-        if: ${{ env.AISTOR_LICENSE_B64 != '' }}
         run: |
           uv sync --locked
           PHCOL_TEST_S3=1 uv run --env-file .env pytest tests/integration/test_s3_storage_service.py -m object_storage -q

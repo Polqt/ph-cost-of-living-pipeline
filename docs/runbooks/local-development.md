@@ -86,9 +86,9 @@ profile to a network or use it as a production deployment.
 
 3. Create the raw schema and ingest the current M1 scope:
 
-   If `PHCOL_RAW_STORAGE_BACKEND=s3` (the `.env.example` default), first complete the
-   [local AIStor setup](object-storage.md). To use the legacy filesystem backend instead, set
-   `PHCOL_RAW_STORAGE_BACKEND=filesystem` in `.env`.
+   The `.env.example` default is `PHCOL_RAW_STORAGE_BACKEND=filesystem`, which needs no license.
+   To land in local AIStor instead, set `PHCOL_RAW_STORAGE_BACKEND=s3` and first complete the
+   [local AIStor setup](object-storage.md), which needs an AIStor license (ADR-010).
 
    ```powershell
    uv run phcol migrate
