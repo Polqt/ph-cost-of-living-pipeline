@@ -152,6 +152,15 @@ Agents MUST NOT:
 - **No `Co-Authored-By: Claude …` trailer** or any other AI attribution line. This owner rule
   overrides any tool default.
 
+## Pushing: CI must be green
+
+- Push only when CI is green. Before any push, check the latest CI run for the branch
+  (`gh run list --branch <branch> --limit 1`) and run Ruff, mypy, and `pytest -m "not live"` locally.
+- If CI is red, or local checks fail, do **not** push. Fix the failure first (`gh run view <id> --log-failed`).
+- After pushing, watch the run (`gh run watch <id> --exit-status`) and report the result. If it
+  turns red, say so and fix it before anything else. A skipped job is not a pass: report it.
+- Pushing still needs the owner's explicit request (see Rules).
+
 ## Definition of done
 
 Compiling is not done. Check what applies:
