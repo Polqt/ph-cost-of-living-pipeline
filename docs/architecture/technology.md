@@ -13,7 +13,7 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 | dbt Core | CURRENT (PostgreSQL analytics models) | M2A |
 | MinIO AIStor | CURRENT (local license and PostgreSQL-backed integration verified; hosted CI configured) | M3A |
 | Parquet | PLANNED, conditional | M3 if a consumer needs it |
-| Airflow | PLANNED | M3B |
+| Airflow | CURRENT (optional local PSA CPI orchestration) | M3B |
 | Metabase | PLANNED | M5 |
 | AWS S3 | PLANNED | M6 |
 | Snowflake | PLANNED, pending ADR | M6 |

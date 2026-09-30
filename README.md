@@ -28,8 +28,10 @@ See [source evidence](docs/data/sources/README.md).
 
 ## Status
 
-**M2A: PSA CPI analytics models are implemented.** M0, M1, and M2A are complete. M3A storage
-integration is locally verified; its licensed GitHub Actions check will run after the changes are pushed.
+**M3C: observability and operational hardening are implemented.** M0, M1, M2A, and M3 are complete.
+The current pipeline covers PSA CPI ingestion, local S3-compatible storage, Airflow orchestration,
+dbt marts, health queries, and recovery documentation. BSP ingestion, AWS deployment, and external
+alerting are not implemented.
 
 | Component | Status |
 |---|---|
@@ -39,7 +41,7 @@ integration is locally verified; its licensed GitHub Actions check will run afte
 | dbt | CURRENT (PostgreSQL models and tests) |
 | Filesystem raw storage | CURRENT (legacy runs remain replayable) |
 | S3-compatible storage / local AIStor | IMPLEMENTED; local AIStor/PostgreSQL tests pass |
-| Airflow | PLANNED (M3B) |
+| Airflow | CURRENT (optional local PSA CPI orchestration; M3B) |
 | Metabase / AWS S3 / Snowflake | PLANNED |
 | PySpark, Databricks, Delta Lake | EXPERIMENTAL (learning lab) |
 | Kafka, Kubernetes, Hadoop, microservices | NOT CURRENTLY JUSTIFIED |
@@ -55,7 +57,7 @@ flowchart LR
     V -. rejects .-> Q[(Quarantine)]
     W --> D[dbt: staging → intermediate → marts]
     D --> B[BI: Metabase]
-    O[Airflow, later] -.orchestrates.-> I
+    O[Airflow, optional local] -.orchestrates.-> I
     O -.-> D
 ```
 
@@ -64,8 +66,8 @@ Details: [architecture overview](docs/architecture/overview.md), [data flow](doc
 ## Technology direction
 
 Python 3.13 · uv · httpx · Pydantic · PostgreSQL · dbt Core · Docker Compose · pytest · Ruff · mypy ·
-GitHub Actions. Local AIStor is the M3A S3-compatible test service; AWS S3, Airflow, Metabase, and
-Snowflake remain later milestones.
+GitHub Actions. Local AIStor provides S3-compatible raw storage; Airflow optionally orchestrates
+PSA CPI locally. AWS S3, Metabase, and Snowflake remain later milestones.
 Rationale and introduction triggers: [technology](docs/architecture/technology.md).
 
 ## Roadmap
@@ -76,8 +78,9 @@ Rationale and introduction triggers: [technology](docs/architecture/technology.m
 | M1 | PSA CPI vertical slice: extract → preserve → validate → PostgreSQL raw ✓ |
 | M2A | PSA CPI dbt analytics engineering ✓ |
 | M2B | BSP exchange rates (planned) |
-| M3A | S3-compatible raw storage with local AIStor — local verification passed; CI pending |
-| M3B | Airflow orchestration (planned) |
+| M3A | S3-compatible raw storage with local AIStor ✓ |
+| M3B | PSA CPI Airflow orchestration ✓ |
+| M3C | Observability and operational hardening ✓ |
 | M4 | DOE fuel prices + cross-source marts |
 | M5 | Metabase / BI |
 | M6 | AWS S3 + Snowflake + deployment |
@@ -96,7 +99,7 @@ Scope and exit criteria: [roadmap](docs/project/roadmap.md).
 | [docs/pipelines/](docs/pipelines/overview.md) | How data moves: [ingestion](docs/pipelines/ingestion.md), [incremental loading](docs/pipelines/incremental-loading.md), [idempotency](docs/pipelines/idempotency.md), [backfills](docs/pipelines/backfills.md), [orchestration](docs/pipelines/orchestration.md) |
 | [docs/engineering/](docs/engineering/standards.md) | How code is written: [python](docs/engineering/python.md), [SQL/dbt](docs/engineering/sql-dbt.md), [testing](docs/engineering/testing.md), [observability](docs/engineering/observability.md), [security](docs/engineering/security.md), [git](docs/engineering/git.md) |
 | [docs/decisions/](docs/decisions/README.md) | Architecture Decision Records |
-| [docs/runbooks/](docs/runbooks/README.md) | [local development](docs/runbooks/local-development.md), [source schema changes](docs/runbooks/source-schema-change.md) |
+| [docs/runbooks/](docs/runbooks/README.md) | [operations](docs/runbooks/operations.md), [local development](docs/runbooks/local-development.md), [source schema changes](docs/runbooks/source-schema-change.md) |
 
 ## Getting started
 

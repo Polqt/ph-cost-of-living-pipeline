@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
-from phcol.core.errors import ImmutableObjectCollision
+from phcol.core.errors import ImmutableObjectCollision, LandingError
 from phcol.core.settings import SettingsError, load_settings
 from phcol.db.migrate import migrate
 from phcol.pipeline.ingest import replay
@@ -219,3 +219,32 @@ def test_aistor_ingest_and_replay_round_trip_with_postgres(
                 Bucket=storage.bucket,
                 Key=f"{prefix}/{entry['name']}",
             )
+
+
+def test_aistor_failed_landing_logs_safe_storage_context(
+    local_s3_run: tuple[S3RawStorage, str],
+    migrated_db: str,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    storage, _ = local_s3_run
+    missing_bucket = f"phcol-missing-{uuid4().hex[:20]}"
+    unavailable_storage = S3RawStorage(storage.client, missing_bucket)
+
+    with pytest.raises(LandingError):
+        run_ingest(FakePxWeb(), migrated_db, tmp_path, storage=unavailable_storage)
+
+    storage_event = next(
+        record for record in caplog.records if record.getMessage() == "raw_storage_failed"
+    )
+    assert storage_event.__dict__["run_id"]
+    assert storage_event.__dict__["dataset"] == "psa_cpi_2018_newgeo"
+    assert storage_event.__dict__["backend"] == "s3"
+    assert storage_event.__dict__["stage"] == "landing"
+    assert storage_event.__dict__["error_class"] == "landing_failed"
+    assert storage_event.__dict__["duration_s"] >= 0
+    assert storage_event.__dict__["object_count"] == 0
+    assert storage_event.__dict__["bytes_written"] == 0
+    assert missing_bucket not in repr(storage_event.__dict__)
+    assert "payload" not in storage_event.__dict__

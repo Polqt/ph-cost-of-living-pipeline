@@ -15,12 +15,27 @@ DBT_PROJECT = PROJECT_ROOT / "dbt"
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("age_days", "expected_status", "expected_returncode", "warn_override", "error_override"),
+    [
+        pytest.param(10, "pass", 0, None, None, id="fresh-defaults"),
+        pytest.param(60, "warn", 0, None, None, id="warning-defaults"),
+        pytest.param(80, "error", 1, None, None, id="error-defaults"),
+        pytest.param(20, "warn", 0, 10, 30, id="environment-overrides"),
+    ],
+)
 def test_dbt_freshness_uses_only_successful_psa_ingest_runs(
-    migrated_db: str, tmp_path: Path
+    migrated_db: str,
+    tmp_path: Path,
+    age_days: int,
+    expected_status: str,
+    expected_returncode: int,
+    warn_override: int | None,
+    error_override: int | None,
 ) -> None:
     stale_ingest_id, replay_id, failed_ingest_id = uuid4(), uuid4(), uuid4()
     now = datetime.now(UTC)
-    old_finished = now - timedelta(days=60)
+    old_finished = now - timedelta(days=age_days)
     target_path = tmp_path / "dbt-target"
 
     with psycopg.connect(migrated_db) as conn:
@@ -47,6 +62,12 @@ def test_dbt_freshness_uses_only_successful_psa_ingest_runs(
     assert executable is not None, "dbt must be installed in the development dependency groups"
     settings = conninfo_to_dict(migrated_db)
     env = os.environ.copy()
+    env.pop("DBT_PSA_CPI_FRESHNESS_WARN_DAYS", None)
+    env.pop("DBT_PSA_CPI_FRESHNESS_ERROR_DAYS", None)
+    if warn_override is not None:
+        env["DBT_PSA_CPI_FRESHNESS_WARN_DAYS"] = str(warn_override)
+    if error_override is not None:
+        env["DBT_PSA_CPI_FRESHNESS_ERROR_DAYS"] = str(error_override)
     env.update(
         {
             "DBT_HOST": str(settings.get("host") or "127.0.0.1"),
@@ -77,13 +98,21 @@ def test_dbt_freshness_uses_only_successful_psa_ingest_runs(
         env=env,
     )
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == expected_returncode, result.stdout + result.stderr
     source_results = json.loads((target_path / "sources.json").read_text(encoding="utf-8"))
     freshness_result = source_results["results"][0]
-    assert freshness_result["status"] == "warn"
+    assert freshness_result["status"] == expected_status
     assert freshness_result["max_loaded_at"] == old_finished.isoformat()
-    assert freshness_result["criteria"]["warn_after"] == {"count": 45, "period": "day"}
-    assert freshness_result["criteria"]["error_after"] == {"count": 75, "period": "day"}
+    expected_warn_days = warn_override if warn_override is not None else 45
+    expected_error_days = error_override if error_override is not None else 75
+    assert freshness_result["criteria"]["warn_after"] == {
+        "count": expected_warn_days,
+        "period": "day",
+    }
+    assert freshness_result["criteria"]["error_after"] == {
+        "count": expected_error_days,
+        "period": "day",
+    }
 
     docs_result = subprocess.run(
         [

@@ -4,16 +4,18 @@ Status labels used across the docs:
 **CURRENT** = exists in this repo · **PLANNED** = committed direction, not built ·
 **EXPERIMENTAL** = learning lab, not part of the production path.
 
-## Current architecture (M3B PSA orchestration)
+## Current architecture (M3C operational hardening)
 
 The PSA CPI vertical slice runs from OpenSTAT through an immutable filesystem or configured S3-compatible
 landing, contract validation and versioned PostgreSQL `raw` tables, then through dbt into analytics
 marts. Replay accepts a filesystem path or a `file://` / `s3://` URI. Optional local Airflow
 orchestrates PSA CPI ingestion followed by dbt. Its independent CI job runs the full DAG with mocked
 PSA responses, filesystem landing, and real PostgreSQL. The licensed AIStor integration remains a
-separate optional CI job. See the [pipeline overview](../pipelines/overview.md),
+separate optional CI job. Run health, storage outcomes, quarantine evidence, and dbt freshness are
+visible through structured application/Airflow logs, read-only PostgreSQL queries, and dbt output;
+there is no external monitoring or alerting service. See the [pipeline overview](../pipelines/overview.md),
 [orchestration design](../pipelines/orchestration.md), and
-[local development runbook](../runbooks/local-development.md).
+[operations runbook](../runbooks/operations.md).
 
 ## Target architecture
 

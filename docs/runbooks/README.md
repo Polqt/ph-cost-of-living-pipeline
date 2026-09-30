@@ -15,6 +15,7 @@ before that milestone closes.
 | [source-schema-change.md](source-schema-change.md) | M1 | Contract failure, Cloudflare block, incomplete landing, or unknown run outcome |
 | [backfill.md](backfill.md) | M3B | Trigger a PSA CPI date range through Airflow, verify the load, or replay existing bytes |
 | [pipeline-failure.md](pipeline-failure.md) | M3B | Diagnose Airflow/ingestion/dbt failures and recover safely |
+| [operations.md](operations.md) | M3C | Check end-to-end health, inspect quarantine/storage evidence, interpret dbt freshness, and route recovery |
 
 ## Planned
 

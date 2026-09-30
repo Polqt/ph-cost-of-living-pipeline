@@ -198,7 +198,8 @@ revisions and recompute YoY. No PSA request is made by dbt.
 Check source freshness separately from the build. The check uses only successful PSA `ingest` runs
 for `psa_cpi_2018_newgeo`; successful replay and failed runs do not count. Its 45-day warning and
 75-day error thresholds are adjustable starting values, not a verified PSA service-level promise.
-Adjust them if observed PSA release timing supports different thresholds.
+Set `DBT_PSA_CPI_FRESHNESS_WARN_DAYS` and `DBT_PSA_CPI_FRESHNESS_ERROR_DAYS` in the shell or ignored
+`.env` to override them. Adjust them if observed PSA release timing supports different thresholds.
 Generate and serve the model docs to inspect descriptions and lineage:
 
 ```powershell

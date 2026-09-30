@@ -13,8 +13,12 @@ sources:
         config:
           loaded_at_field: finished_at
           freshness:
-            warn_after: {count: 45, period: day}
-            error_after: {count: 75, period: day}
+            warn_after:
+              count: "{{ env_var('DBT_PSA_CPI_FRESHNESS_WARN_DAYS', '45') | int }}"
+              period: day
+            error_after:
+              count: "{{ env_var('DBT_PSA_CPI_FRESHNESS_ERROR_DAYS', '75') | int }}"
+              period: day
             filter: >-
               dataset = 'psa_cpi_2018_newgeo'
               and mode = 'ingest'

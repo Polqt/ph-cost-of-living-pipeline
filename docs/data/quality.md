@@ -52,3 +52,13 @@ cells quarantined fails and rolls back the entire load. The failed run message i
 counts and up to five affected keys.
 
 Thresholds are set per dataset in its contract once real data shows the normal noise level.
+
+## Source freshness
+
+dbt source freshness for PSA CPI measures time since the latest successful `ingest` run's
+`finished_at`. It excludes failed runs and replay runs. The initial 45-day warning and 75-day error
+thresholds are configurable starting values via `DBT_PSA_CPI_FRESHNESS_WARN_DAYS` and
+`DBT_PSA_CPI_FRESHNESS_ERROR_DAYS`; they are not a promise about PSA release cadence. A pass means
+the latest successful ingestion is within the configured threshold, not that PSA has or has not
+published a new revision. A failed mart build is a separate signal from source freshness and can
+leave the materialized marts at their previous successful build.
