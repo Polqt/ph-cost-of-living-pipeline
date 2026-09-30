@@ -24,6 +24,13 @@ profile to a network or use it as a production deployment.
    docker run --rm apache/airflow:3.3.2-python3.13 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
 
+   Also set `AIRFLOW_JWT_SECRET` in `.env`. The scheduler, API server and DAG processor must share
+   it, or tasks fail before they start (`Connection refused` / token errors):
+
+   ```powershell
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
 2. Start PostgreSQL, licensed AIStor, and the optional Airflow services. The Airflow task containers
    use Compose service addresses (`postgres` and `minio`) rather than host `127.0.0.1`:
 
