@@ -177,7 +177,13 @@ def _extract(
 
 
 def load_landed_run(
-    storage: RawStorage, run_uri: str, run_id: UUID, dataset: str, database_url: str
+    storage: RawStorage,
+    run_uri: str,
+    run_id: UUID,
+    dataset: str,
+    database_url: str,
+    *,
+    replay: bool = False,
 ) -> load.LoadCounts:
     """Validate and normalize a complete landed run, then load it in one transaction."""
     manifest, files = read_landed(storage, run_uri)
@@ -249,6 +255,7 @@ def load_landed_run(
         source_table_updated=cpi.table_updated(files["listing.json"]),
         resolved_years=manifest["resolved_years"],
         requests_made=manifest["requests_made"],
+        replay=replay,
     )
     log.info("load_committed", extra=vars(counts))
     return counts
@@ -278,7 +285,9 @@ def replay(
             if manifest.get("dataset") != dataset:
                 raise InvalidRequest(f"unknown dataset in landing {manifest.get('dataset')!r}")
             load.set_replay_source(database_url, run_id, UUID(manifest["run_id"]))
-            counts = load_landed_run(selected_storage, run_uri, run_id, dataset, database_url)
+            counts = load_landed_run(
+                selected_storage, run_uri, run_id, dataset, database_url, replay=True
+            )
         except Exception as e:
             try:
                 load.fail_run(database_url, run_id, error_class_for(e), f"{type(e).__name__}: {e}")

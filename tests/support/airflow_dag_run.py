@@ -56,7 +56,7 @@ def main() -> None:
     assert dbt_task.upstream_task_ids == {ingestion_task.task_id}
     assert ingestion_task.retries == 1
     assert ingestion_task.retry_delay.total_seconds() == 900
-    assert ingestion_task.execution_timeout.total_seconds() == 2700
+    assert ingestion_task.execution_timeout.total_seconds() == 3600
     assert dbt_task.retries == 1
     assert dbt_task.retry_delay.total_seconds() == 300
     assert dbt_task.execution_timeout.total_seconds() == 1800

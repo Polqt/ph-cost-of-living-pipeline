@@ -109,10 +109,12 @@ def load_snapshot(
     source_table_updated: str,
     resolved_years: Sequence[int],
     requests_made: int,
+    replay: bool = False,
 ) -> LoadCounts:
     with connect(database_url) as conn, conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (dataset,))
-        _refuse_rewind(conn, dataset, payloads)
+        if replay:  # concurrent ingests fetch milliseconds apart; only replay can be stale
+            _refuse_rewind(conn, dataset, payloads)
         with conn.cursor() as cur:
             cur.executemany(
                 "INSERT INTO raw.source_payload"

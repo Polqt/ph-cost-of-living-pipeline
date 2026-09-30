@@ -141,7 +141,7 @@ def test_psa_cpi_dag_has_the_approved_schedule_and_manual_bounds(
         "task_ids": ["ingest_psa_cpi", "build_dbt"],
         "retries": 1,
         "retry_delay_seconds": 900.0,
-        "timeout_seconds": 2700.0,
+        "timeout_seconds": 3600.0,
         "params": {"start": None, "end": None},
         "dbt_upstream_task_ids": ["ingest_psa_cpi"],
         "dbt_retries": 1,

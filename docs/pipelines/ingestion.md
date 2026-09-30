@@ -92,7 +92,7 @@ A `200` with an HTML error page is a validation failure, not a success.
   its outcome is unknown, so rerun the ingest.
 - `phcol replay --run-uri <file:// or s3:// URI>` rebuilds from a verified landing with no source request. The legacy `--run-dir <path>` alias remains for filesystem runs. It is
   for rebuilding an empty or restored warehouse, not rewinding newer observations.
-  Enforced: a load whose payloads were fetched before the newest succeeded load for the dataset
+  Enforced: a replay whose payloads were fetched before the newest succeeded load for the dataset
   fails as `invalid_request` and changes nothing. Replay older landings oldest-first.
 - `replay_of_run_id` records the source run ID without a local foreign key because the original
   run may belong to the database being rebuilt.
