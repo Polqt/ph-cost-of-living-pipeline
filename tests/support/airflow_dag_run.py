@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -58,6 +60,29 @@ def main() -> None:
     assert dbt_task.retries == 1
     assert dbt_task.retry_delay.total_seconds() == 300
     assert dbt_task.execution_timeout.total_seconds() == 1800
+
+    ingestion_callable = ingestion_task.python_callable
+    ingestion_module = sys.modules[ingestion_callable.__module__]
+    retry_task_instance = SimpleNamespace(
+        task_id="ingest_psa_cpi",
+        try_number=1,
+    )
+    retry_context = {
+        "params": {},
+        "dag_run": SimpleNamespace(dag_id=dag.dag_id, run_id="manual__retry-correlation"),
+        "task_instance": retry_task_instance,
+    }
+    with (
+        patch.object(ingestion_module, "get_current_context", return_value=retry_context),
+        patch("phcol.pipeline.airflow_ingestion.run_psa_ingestion") as mocked_ingestion,
+    ):
+        ingestion_callable()
+        retry_task_instance.try_number = 2
+        ingestion_callable()
+    retry_application_run_ids = [call.kwargs["run_id"] for call in mocked_ingestion.call_args_list]
+    assert len(retry_application_run_ids) == 2
+    assert len(set(retry_application_run_ids)) == 2
+    print("airflow_retry_application_run_ids=" + ",".join(map(str, retry_application_run_ids)))
 
     with tempfile.TemporaryDirectory() as landing_directory:
         settings = Settings(
@@ -155,14 +180,17 @@ def main() -> None:
         ).fetchone()
     assert failed_application_run == ("failed", "source_rejected")
 
-    with patch(
-        "phcol.pipeline.airflow_dbt.run_dbt_build",
-        side_effect=subprocess.CalledProcessError(1, ["dbt", "build"]),
-    ) as failed_dbt:
-        failed_dbt_run = dag.test(
-            logical_date=first_logical_date.add(minutes=3),
-            mark_success_pattern="ingest_psa_cpi",
-        )
+    with (
+        patch(
+            "phcol.pipeline.airflow_ingestion.run_psa_ingestion",
+            side_effect=ingest_fixture,
+        ),
+        patch(
+            "phcol.pipeline.airflow_dbt.run_dbt_build",
+            side_effect=subprocess.CalledProcessError(1, ["dbt", "build"]),
+        ) as failed_dbt,
+    ):
+        failed_dbt_run = dag.test(logical_date=first_logical_date.add(minutes=3))
     dbt_failure_states = {
         task_instance.task_id: task_instance.state
         for task_instance in failed_dbt_run.get_task_instances()

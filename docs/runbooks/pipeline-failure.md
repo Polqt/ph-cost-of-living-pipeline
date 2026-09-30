@@ -38,9 +38,10 @@ committed but the marts may still reflect the previous build.
 
    The `airflow_ingestion_started` event logs `application_run_id` before each attempt and passes
    that UUID to `ingest()`. Match it directly to `raw.ingestion_run.run_id`, including on failure.
-   Each Airflow retry has a different application UUID. Airflow's run ID and the application's
-   `run_id` are different identifiers. If the row is absent, check whether PostgreSQL was
-   unavailable before T0 could be written; preserve the task log as evidence.
+   Each Airflow retry has a different application UUID, and the downstream dbt task events carry
+   the UUID of the successful ingestion they model. Airflow's run ID and the application's `run_id`
+   are different identifiers. If the row is absent, check whether PostgreSQL was unavailable before
+   T0 could be written; preserve the task log as evidence.
 
 3. If `ingest_psa_cpi` is **up for retry**, let its configured single retry run after 15 minutes.
    If it is terminally failed, fix the cause before clearing it:

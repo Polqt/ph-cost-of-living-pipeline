@@ -169,10 +169,39 @@ def test_airflow_dag_runs_mocked_ingestion_then_dbt_and_replays_safely(
     attempt_ids_match = re.search(r"airflow_attempt_application_run_ids=([0-9a-f,-]+)", output)
     assert attempt_ids_match is not None
     attempt_ids = attempt_ids_match.group(1).split(",")
-    assert len(attempt_ids) == 3 and len(set(attempt_ids)) == 3
+    assert len(attempt_ids) == 4 and len(set(attempt_ids)) == 4
     for application_run_id in attempt_ids:
         assert re.search(
             rf"airflow_ingestion_started[^\r\n]*airflow_dag_id=psa_cpi_monthly"
+            rf"[^\r\n]*application_run_id={application_run_id}(?:\s|$)",
+            output,
+        )
+    assert re.search(
+        rf"airflow_ingestion_failed[^\r\n]*application_run_id={attempt_ids[2]}(?:\s|$)",
+        output,
+    )
+    for application_run_id in (attempt_ids[0], attempt_ids[1], attempt_ids[3]):
+        assert re.search(
+            rf"airflow_ingestion_succeeded[^\r\n]*application_run_id={application_run_id}(?:\s|$)",
+            output,
+        )
+    for application_run_id in (attempt_ids[0], attempt_ids[1]):
+        assert re.search(
+            rf"airflow_dbt_build_succeeded[^\r\n]*application_run_id={application_run_id}(?:\s|$)",
+            output,
+        )
+    assert re.search(
+        rf"airflow_dbt_build_failed[^\r\n]*application_run_id={attempt_ids[3]}(?:\s|$)",
+        output,
+    )
+    retry_ids_match = re.search(r"airflow_retry_application_run_ids=([0-9a-f,-]+)", output)
+    assert retry_ids_match is not None
+    retry_ids = retry_ids_match.group(1).split(",")
+    assert len(retry_ids) == 2 and len(set(retry_ids)) == 2
+    for try_number, application_run_id in enumerate(retry_ids, start=1):
+        assert re.search(
+            rf"airflow_ingestion_started[^\r\n]*airflow_run_id=manual__retry-correlation"
+            rf"[^\r\n]*airflow_try_number={try_number}"
             rf"[^\r\n]*application_run_id={application_run_id}(?:\s|$)",
             output,
         )

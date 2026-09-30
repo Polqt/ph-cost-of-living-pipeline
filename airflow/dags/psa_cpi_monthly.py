@@ -56,7 +56,17 @@ def ingest_psa_cpi() -> str:
 
     from phcol.pipeline.airflow_ingestion import run_psa_ingestion
 
-    run_psa_ingestion(run_id=application_run_id, start=start, end=end)
+    try:
+        run_psa_ingestion(run_id=application_run_id, start=start, end=end)
+    except Exception as error:
+        _log_airflow_event(
+            "airflow_ingestion_failed",
+            error=True,
+            **_airflow_task_fields(),
+            application_run_id=application_run_id_text,
+            error_class=type(error).__name__,
+        )
+        raise
     _log_airflow_event(
         "airflow_ingestion_succeeded",
         **_airflow_task_fields(),
@@ -71,10 +81,11 @@ def ingest_psa_cpi() -> str:
     retry_delay=timedelta(minutes=5),
     execution_timeout=timedelta(minutes=30),
 )
-def build_dbt() -> None:
+def build_dbt(application_run_id: str) -> None:
     _log_airflow_event(
         "airflow_dbt_build_started",
         **_airflow_task_fields(),
+        application_run_id=application_run_id,
     )
 
     from phcol.pipeline.airflow_dbt import run_dbt_build
@@ -86,6 +97,7 @@ def build_dbt() -> None:
             "airflow_dbt_build_failed",
             error=True,
             **_airflow_task_fields(),
+            application_run_id=application_run_id,
             return_code=error.returncode
             if isinstance(error, subprocess.CalledProcessError)
             else None,
@@ -95,6 +107,7 @@ def build_dbt() -> None:
     _log_airflow_event(
         "airflow_dbt_build_succeeded",
         **_airflow_task_fields(),
+        application_run_id=application_run_id,
     )
 
 
@@ -120,5 +133,4 @@ with DAG(
     tags=["psa", "cpi"],
 ) as dag:
     ingestion = ingest_psa_cpi()
-    dbt_build = build_dbt()
-    ingestion >> dbt_build
+    build_dbt(ingestion)
