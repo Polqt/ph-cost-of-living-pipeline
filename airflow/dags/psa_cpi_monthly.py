@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 from datetime import timedelta
 
 import pendulum
@@ -13,6 +14,26 @@ from phcol.pipeline.airflow_ingestion import ingestion_bounds_from_params
 log = logging.getLogger(__name__)
 
 
+def _airflow_task_fields() -> dict[str, str | int]:
+    context = get_current_context()
+    dag_run = context["dag_run"]
+    task_instance = context["task_instance"]
+    return {
+        "airflow_dag_id": str(dag_run.dag_id),
+        "airflow_run_id": str(dag_run.run_id),
+        "airflow_task_id": str(task_instance.task_id),
+        "airflow_try_number": int(task_instance.try_number),
+    }
+
+
+def _log_airflow_event(event: str, *, error: bool = False, **fields: str | int | None) -> None:
+    rendered_fields = " ".join(f"{name}={value}" for name, value in fields.items())
+    if error:
+        log.exception("%s %s", event, rendered_fields, extra=fields)
+    else:
+        log.info("%s %s", event, rendered_fields, extra=fields)
+
+
 @task(
     task_id="ingest_psa_cpi",
     retries=1,
@@ -21,35 +42,56 @@ log = logging.getLogger(__name__)
 )
 def ingest_psa_cpi() -> str:
     context = get_current_context()
-    dag_run = context["dag_run"]
-    task_instance = context["task_instance"]
     start, end = ingestion_bounds_from_params(context["params"])
-    log.info(
+    _log_airflow_event(
         "airflow_ingestion_started",
-        extra={
-            "airflow_dag_id": dag_run.dag_id,
-            "airflow_run_id": dag_run.run_id,
-            "airflow_task_id": task_instance.task_id,
-            "airflow_try_number": task_instance.try_number,
-            "start": start,
-            "end": end,
-        },
+        **_airflow_task_fields(),
+        start=start,
+        end=end,
     )
 
     from phcol.pipeline.airflow_ingestion import run_psa_ingestion
 
     application_run_id = run_psa_ingestion(start=start, end=end)
-    log.info(
+    _log_airflow_event(
         "airflow_ingestion_succeeded",
-        extra={
-            "airflow_dag_id": dag_run.dag_id,
-            "airflow_run_id": dag_run.run_id,
-            "airflow_task_id": task_instance.task_id,
-            "airflow_try_number": task_instance.try_number,
-            "application_run_id": application_run_id,
-        },
+        **_airflow_task_fields(),
+        application_run_id=application_run_id,
     )
     return application_run_id
+
+
+@task(
+    task_id="build_dbt",
+    retries=1,
+    retry_delay=timedelta(minutes=5),
+    execution_timeout=timedelta(minutes=30),
+)
+def build_dbt() -> None:
+    _log_airflow_event(
+        "airflow_dbt_build_started",
+        **_airflow_task_fields(),
+    )
+
+    from phcol.pipeline.airflow_dbt import run_dbt_build
+
+    try:
+        run_dbt_build()
+    except (subprocess.CalledProcessError, OSError) as error:
+        _log_airflow_event(
+            "airflow_dbt_build_failed",
+            error=True,
+            **_airflow_task_fields(),
+            return_code=error.returncode
+            if isinstance(error, subprocess.CalledProcessError)
+            else None,
+        )
+        raise
+
+    _log_airflow_event(
+        "airflow_dbt_build_succeeded",
+        **_airflow_task_fields(),
+    )
 
 
 with DAG(
@@ -73,4 +115,6 @@ with DAG(
     },
     tags=["psa", "cpi"],
 ) as dag:
-    ingest_psa_cpi()
+    ingestion = ingest_psa_cpi()
+    dbt_build = build_dbt()
+    ingestion >> dbt_build

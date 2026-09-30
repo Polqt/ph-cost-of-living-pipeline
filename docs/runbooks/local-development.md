@@ -52,6 +52,10 @@ profile to a network or use it as a production deployment.
    `Asia/Manila`). Scheduled runs take a full current snapshot. A manual trigger also takes a full
    snapshot unless optional `start` and `end` values (`YYYY-MM`) are supplied; the existing
    application expands those bounds to whole years and remains responsible for date validation.
+   To inspect a run, open `psa_cpi_monthly` in Airflow, use **Trigger** (leave the config empty for
+   a full snapshot, or enter `{"start":"2026-02","end":"2026-04"}`), then open the run and each
+   task's **Logs**. `ingest_psa_cpi` logs the application `run_id`; `build_dbt` runs after ingestion
+   succeeds and reports the dbt result. The manual trigger contacts PSA.
 
 4. Stop the orchestration stack while keeping database/object-storage volumes:
 

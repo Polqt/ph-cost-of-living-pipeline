@@ -34,11 +34,13 @@ def _compose(*arguments: str, airflow_profile: bool = True) -> str:
     result = subprocess.run(
         [*command, *arguments],
         cwd=PROJECT_ROOT,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=600,
     )
+    if result.returncode:
+        pytest.fail(f"Compose command failed:\n{result.stdout}\n{result.stderr}")
     return result.stdout.strip()
 
 
@@ -109,6 +111,7 @@ def test_psa_cpi_dag_has_the_approved_schedule_and_manual_bounds(
         if dag is None or bag.import_errors:
             raise RuntimeError(f"DAG load failed: {bag.import_errors}")
         task = dag.get_task("ingest_psa_cpi")
+        dbt_task = dag.get_task("build_dbt")
         print(json.dumps({
             "schedule": str(dag.schedule),
             "timezone": str(dag.timezone),
@@ -119,6 +122,10 @@ def test_psa_cpi_dag_has_the_approved_schedule_and_manual_bounds(
             "retry_delay_seconds": task.retry_delay.total_seconds(),
             "timeout_seconds": task.execution_timeout.total_seconds(),
             "params": {name: param.value for name, param in dag.params.items()},
+            "dbt_upstream_task_ids": sorted(dbt_task.upstream_task_ids),
+            "dbt_retries": dbt_task.retries,
+            "dbt_retry_delay_seconds": dbt_task.retry_delay.total_seconds(),
+            "dbt_timeout_seconds": dbt_task.execution_timeout.total_seconds(),
         }))
         """
     )
@@ -130,9 +137,31 @@ def test_psa_cpi_dag_has_the_approved_schedule_and_manual_bounds(
         "timezone": "Asia/Manila",
         "catchup": False,
         "max_active_runs": 1,
-        "task_ids": ["ingest_psa_cpi"],
+        "task_ids": ["ingest_psa_cpi", "build_dbt"],
         "retries": 1,
         "retry_delay_seconds": 900.0,
         "timeout_seconds": 2700.0,
         "params": {"start": None, "end": None},
+        "dbt_upstream_task_ids": ["ingest_psa_cpi"],
+        "dbt_retries": 1,
+        "dbt_retry_delay_seconds": 300.0,
+        "dbt_timeout_seconds": 1800.0,
     }
+
+
+def test_airflow_dag_runs_mocked_ingestion_then_dbt_and_replays_safely(
+    airflow_runtime_stack: None,
+) -> None:
+    output = _compose(
+        "exec",
+        "-T",
+        "airflow-api-server",
+        "python",
+        "-m",
+        "tests.support.airflow_dag_run",
+    )
+
+    assert "airflow_dbt_build_succeeded" in output
+    assert "airflow_run_id=manual__" in output
+    assert "airflow_task_id=build_dbt" in output
+    assert "airflow_dbt_build_failed airflow_dag_id=psa_cpi_monthly" in output
