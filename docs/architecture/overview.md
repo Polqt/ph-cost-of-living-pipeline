@@ -4,13 +4,16 @@ Status labels used across the docs:
 **CURRENT** = exists in this repo · **PLANNED** = committed direction, not built ·
 **EXPERIMENTAL** = learning lab, not part of the production path.
 
-## Current architecture (M2A; M3A locally verified, CI pending)
+## Current architecture (M3B PSA orchestration)
 
 The PSA CPI vertical slice runs from OpenSTAT through an immutable filesystem or configured S3-compatible
-landing, contract validation and versioned PostgreSQL `raw` tables. Replay accepts a filesystem path
-or a `file://` / `s3://` URI. The local AIStor/PostgreSQL integration tests pass; the licensed hosted
-CI job is configured and will run after push. See the [pipeline overview](../pipelines/overview.md)
-and [local development runbook](../runbooks/local-development.md).
+landing, contract validation and versioned PostgreSQL `raw` tables, then through dbt into analytics
+marts. Replay accepts a filesystem path or a `file://` / `s3://` URI. Optional local Airflow
+orchestrates PSA CPI ingestion followed by dbt. Its independent CI job runs the full DAG with mocked
+PSA responses, filesystem landing, and real PostgreSQL. The licensed AIStor integration remains a
+separate optional CI job. See the [pipeline overview](../pipelines/overview.md),
+[orchestration design](../pipelines/orchestration.md), and
+[local development runbook](../runbooks/local-development.md).
 
 ## Target architecture
 
@@ -28,7 +31,7 @@ flowchart LR
     V -. invalid .-> Q[(Quarantine)]
       WR --> DBT[dbt staging → intermediate → marts<br/>CURRENT M2A]
     DBT --> BI[Metabase<br/>PLANNED M5]
-    AF[Airflow - PLANNED M3B] -.triggers.-> X
+    AF[Airflow - CURRENT for PSA; BSP gated] -.triggers.-> X
     AF -.triggers.-> DBT
     L -.-> LAB[Spark / Databricks / Delta<br/>EXPERIMENTAL M7]
 ```
@@ -41,7 +44,7 @@ flowchart LR
 | Landing zone | Immutable raw payloads with a stable key layout | Querying | CURRENT (filesystem and S3-compatible AIStor; local integration verified) |
 | PostgreSQL | Warehouse: `raw` tables, dbt-built schemas, uniqueness constraints | Storing raw bytes long-term | CURRENT (local; `raw` schema + migrations) |
 | dbt | All SQL transformation and SQL-level tests from `raw` to marts | Extraction, scheduling | CURRENT (M2A) |
-| Airflow | Scheduling, dependencies, retries, backfill triggering | Transformation logic | PLANNED (M3B) |
+| Airflow | PSA CPI scheduling, dependencies, bounded retries, manual range triggering | Transformation logic, BSP before its ingestion boundary exists | CURRENT (optional local M3B runtime) |
 | Metabase | Read-only analysis on marts | Anything upstream of marts | PLANNED (M5) |
 
 Pipeline-level responsibilities are split further in [pipelines/overview](../pipelines/overview.md).

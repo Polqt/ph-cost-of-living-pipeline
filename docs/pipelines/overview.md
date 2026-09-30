@@ -15,7 +15,7 @@ Lifecycle of every dataset:
 | TRANSFORM: staging → intermediate → marts | dbt | [layers](../architecture/layers.md), [modeling](../data/modeling.md) |
 | TEST: SQL data tests, source freshness | dbt | [sql-dbt](../engineering/sql-dbt.md) |
 | SERVE: read marts | Metabase / SQL | — |
-| SCHEDULE, RETRY, BACKFILL TRIGGER | Airflow (M3); CLI before that | [orchestration](orchestration.md), [backfills](backfills.md) |
+| SCHEDULE, RETRY, RANGE TRIGGER | Airflow for PSA CPI (M3B); CLI remains available | [orchestration](orchestration.md), [backfills](backfills.md) |
 
 - **Python** owns everything from the network to the `raw` schema. It contains no business logic.
 - **PostgreSQL** enforces invariants: uniqueness, not-null keys. It is a participant, not a passive bucket.

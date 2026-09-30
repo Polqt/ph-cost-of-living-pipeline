@@ -62,7 +62,7 @@ Created when their milestone starts, not speculatively.
 | [003](003-revision-idempotency-strategy.md) | Revision and idempotency strategy in `raw` (current-version compare), Proposed | M1 |
 | [004](004-psa-cpi-dbt-materialization.md) | PSA CPI dbt materialization strategy (full rebuild), Proposed | M2A |
 | 005 | BSP exchange-rate series selection | M2 |
-| 006 | Orchestrator: Airflow vs Dagster vs scheduled CI | M3 |
+| [006](006-airflow-orchestration.md) | Airflow for local PSA CPI orchestration, Accepted | M3B |
 | 007 | Parquet usage and conventions | M3 (only if a consumer exists) |
 | 008 | Snowflake adoption | M6 |
 | 009 | DOE feasibility / extraction approach | M4 |

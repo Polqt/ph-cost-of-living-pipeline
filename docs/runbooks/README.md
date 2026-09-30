@@ -13,13 +13,13 @@ before that milestone closes.
 | [local-development.md](local-development.md) | M1 | Set up env, start Postgres, migrate, ingest, verify counts, replay, run tests |
 | [object-storage.md](object-storage.md) | M3A | Start local AIStor, initialize the bucket, verify health and credentials |
 | [source-schema-change.md](source-schema-change.md) | M1 | Contract failure, Cloudflare block, incomplete landing, or unknown run outcome |
+| [backfill.md](backfill.md) | M3B | Trigger a PSA CPI date range through Airflow, verify the load, or replay existing bytes |
+| [pipeline-failure.md](pipeline-failure.md) | M3B | Diagnose Airflow/ingestion/dbt failures and recover safely |
 
 ## Planned
 
 | Runbook | Written in | Covers |
 |---|---|---|
-| `backfill.md` | M1 (CLI), extended in M3 (Airflow) | Run a range safely; verify counts; rebuild dbt |
-| `pipeline-failure.md` | M3 | Triage by error class using run metadata and logs |
 | `database-recovery.md` | When data exists worth recovering | Rebuild `raw` from landing-zone payloads; restore from backup |
 
 ## Format

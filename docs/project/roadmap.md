@@ -54,13 +54,13 @@ Later milestones stay intentionally vague until earlier ones produce real knowle
 - **Objective:** move raw storage to an S3-compatible store and schedule pipelines.
 - **Scope:**
   - **M3A — Object storage:** local AIStor-backed S3-compatible landing for new runs; preserve legacy filesystem replay; verify manifest, checksum, failure, replay and PostgreSQL behavior.
-  - **M3B — Orchestration:** Airflow DAGs calling existing CLI/functions for schedules, retries, catchup and backfills via the M1 interface.
+  - **M3B — Orchestration:** optional local Airflow runtime calling existing application/dbt boundaries. PSA CPI is scheduled; BSP orchestration is gated on implementation and review of a real BSP ingestion boundary.
   - Parquet only where a concrete consumer benefits. See [technology](../architecture/technology.md#parquet).
   - Run metadata and freshness surfaced for failures.
 - **Outcome:** portable raw landing first, then orchestration without logic leaking into DAGs.
 - **Dependencies:** M2.
 - **M3A exit criteria:** new ingestion and replay use the S3-compatible backend; legacy `file://` runs remain replayable; real AIStor plus PostgreSQL tests cover success, failure and recovery; CI runs or explicitly reports the licensed service job unavailable.
-- **M3B exit criteria:** scheduled runs for PSA and BSP; failed task retried and visible; backfill triggered from Airflow is idempotent; `pipeline-failure` and `backfill` runbooks exist.
+- **M3B exit criteria:** PSA CPI runs on the documented monthly schedule through the existing ingestion boundary and dbt runs only after successful ingestion; retries, failures, manual range runs, and idempotent reruns are covered by PostgreSQL-backed integration tests and the `pipeline-failure` / `backfill` runbooks. BSP scheduling remains pending until BSP ingestion, its source contract, and recovery behavior exist; do not add a placeholder DAG or claim BSP scheduling complete. The current M3B implementation therefore covers PSA only.
 
 ## M4: DOE fuel prices and cross-source marts
 
