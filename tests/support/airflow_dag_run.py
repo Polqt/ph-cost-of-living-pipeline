@@ -42,6 +42,21 @@ def main() -> None:
     if dag is None or dag_bag.import_errors:
         raise RuntimeError(f"DAG load failed: {dag_bag.import_errors}")
 
+    ingestion_task = dag.get_task("ingest_psa_cpi")
+    dbt_task = dag.get_task("build_dbt")
+    assert str(dag.schedule) == "0 2 10 * *"
+    assert str(dag.timezone) == "Asia/Manila"
+    assert dag.catchup is False
+    assert dag.max_active_runs == 1
+    assert {task.task_id for task in dag.tasks} == {"ingest_psa_cpi", "build_dbt"}
+    assert dbt_task.upstream_task_ids == {ingestion_task.task_id}
+    assert ingestion_task.retries == 1
+    assert ingestion_task.retry_delay.total_seconds() == 900
+    assert ingestion_task.execution_timeout.total_seconds() == 2700
+    assert dbt_task.retries == 1
+    assert dbt_task.retry_delay.total_seconds() == 300
+    assert dbt_task.execution_timeout.total_seconds() == 1800
+
     with tempfile.TemporaryDirectory() as landing_directory:
         settings = Settings(
             database_url=SecretStr(test_database_url),

@@ -119,3 +119,56 @@ jobs:
         run: |
           uv sync --locked
           PHCOL_TEST_S3=1 uv run --env-file .env pytest tests/integration/test_s3_storage_service.py -m object_storage -q
+
+  airflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create isolated PostgreSQL network and databases
+        run: |
+          docker network create phcol-airflow-ci
+          docker run --detach --name phcol-airflow-ci-postgres \
+            --network phcol-airflow-ci --network-alias postgres \
+            --env POSTGRES_USER=phcol \
+            --env POSTGRES_DB=airflow \
+            --env POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17
+          for attempt in {1..30}; do
+            if docker exec phcol-airflow-ci-postgres pg_isready -U phcol -d airflow; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec phcol-airflow-ci-postgres pg_isready -U phcol -d airflow
+          docker exec phcol-airflow-ci-postgres createdb -U phcol phcol_test
+      - name: Build the pinned Airflow runtime
+        run: docker build --tag phcol-airflow:3.3.2 --file docker/airflow/Dockerfile .
+      - name: Validate DAG and run PostgreSQL-backed mocked-PSA integration
+        run: |
+          fernet_key="$(docker run --rm --entrypoint python phcol-airflow:3.3.2 \
+            -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+          docker run --rm --network phcol-airflow-ci \
+            --volume "$GITHUB_WORKSPACE/airflow/dags:/opt/airflow/dags:ro" \
+            --volume "$GITHUB_WORKSPACE/tests:/opt/airflow/project/tests:ro" \
+            --env AIRFLOW_HOME=/tmp/airflow \
+            --env AIRFLOW__CORE__EXECUTOR=LocalExecutor \
+            --env AIRFLOW__CORE__LOAD_EXAMPLES=false \
+            --env AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/dags \
+            --env "AIRFLOW__CORE__FERNET_KEY=$fernet_key" \
+            --env AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://phcol@postgres:5432/airflow \
+            --env PHCOL_DATABASE_URL=postgresql://phcol@postgres:5432/phcol_test \
+            --env PHCOL_LANDING_ROOT=/tmp/landing \
+            --env PHCOL_RAW_STORAGE_BACKEND=filesystem \
+            --env POSTGRES_USER=phcol \
+            --env POSTGRES_PASSWORD= \
+            --env POSTGRES_DB=phcol_test \
+            --env POSTGRES_PORT=5432 \
+            --env DBT_HOST=postgres \
+            --env DBT_SCHEMA=m2a_ci \
+            --entrypoint bash phcol-airflow:3.3.2 \
+            -ec 'airflow db migrate && airflow dags list-import-errors && python -m tests.support.airflow_dag_run'
+      - name: Remove isolated PostgreSQL resources
+        if: ${{ always() }}
+        run: |
+          docker rm --force phcol-airflow-ci-postgres 2>/dev/null || true
+          docker network rm phcol-airflow-ci 2>/dev/null || true
