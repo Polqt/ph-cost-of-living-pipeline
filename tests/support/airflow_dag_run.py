@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import os
-import subprocess
-import sys
 import tempfile
+from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -28,7 +27,26 @@ from phcol.pipeline.airflow_ingestion import run_psa_ingestion
 from tests.support.fake_pxweb import FakePxWeb
 
 
+class _AirflowEvents(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage().startswith("airflow_"):
+            self.records.append(record)
+
+    def run_ids(self, event: str) -> list[str]:
+        return [
+            str(getattr(r, "application_run_id", None))
+            for r in self.records
+            if r.getMessage().split(" ", 1)[0] == event
+        ]
+
+
 def main() -> None:
+    events = _AirflowEvents()
+    logging.getLogger().addHandler(events)
     test_database_url = make_conninfo(
         os.environ["PHCOL_DATABASE_URL"], host="postgres", dbname="phcol_test"
     )
@@ -60,29 +78,6 @@ def main() -> None:
     assert dbt_task.retries == 1
     assert dbt_task.retry_delay.total_seconds() == 300
     assert dbt_task.execution_timeout.total_seconds() == 1800
-
-    ingestion_callable = ingestion_task.python_callable
-    ingestion_module = sys.modules[ingestion_callable.__module__]
-    retry_task_instance = SimpleNamespace(
-        task_id="ingest_psa_cpi",
-        try_number=1,
-    )
-    retry_context = {
-        "params": {},
-        "dag_run": SimpleNamespace(dag_id=dag.dag_id, run_id="manual__retry-correlation"),
-        "task_instance": retry_task_instance,
-    }
-    with (
-        patch.object(ingestion_module, "get_current_context", return_value=retry_context),
-        patch("phcol.pipeline.airflow_ingestion.run_psa_ingestion") as mocked_ingestion,
-    ):
-        ingestion_callable()
-        retry_task_instance.try_number = 2
-        ingestion_callable()
-    retry_application_run_ids = [call.kwargs["run_id"] for call in mocked_ingestion.call_args_list]
-    assert len(retry_application_run_ids) == 2
-    assert len(set(retry_application_run_ids)) == 2
-    print("airflow_retry_application_run_ids=" + ",".join(map(str, retry_application_run_ids)))
 
     with tempfile.TemporaryDirectory() as landing_directory:
         settings = Settings(
@@ -137,9 +132,57 @@ def main() -> None:
         ).fetchone()
 
     assert runs == [("succeeded", 3640, 0), ("succeeded", 0, 3640)]
+    first_id = str(attempt_run_ids[0])
+    for event in (
+        "airflow_ingestion_started",
+        "airflow_ingestion_succeeded",
+        "airflow_dbt_build_started",
+        "airflow_dbt_build_succeeded",
+    ):
+        assert first_id in events.run_ids(event), f"{event} lacks application_run_id {first_id}"
+    with psycopg.connect(test_database_url) as conn:
+        assert conn.execute(
+            "SELECT status FROM raw.ingestion_run WHERE run_id = %s", (attempt_run_ids[0],)
+        ).fetchone() == ("succeeded",)
+    print(f"airflow_correlation_verified application_run_id={first_id}")
     assert observation_counts == (3640, 3640)
     assert monthly_count == (3360,)
     assert annual_count == (280,)
+
+    ingestion_task.retry_delay = timedelta(0)
+    retry_source = FakePxWeb()
+    retry_source.data_faults = [httpx.Response(400, content=b"rejected once")]
+    retry_attempt_start = len(attempt_run_ids)
+
+    def retry_fixture(*, run_id: UUID, start: str | None = None, end: str | None = None) -> str:
+        attempt_run_ids.append(run_id)
+        return run_psa_ingestion(
+            run_id=run_id,
+            start=start,
+            end=end,
+            settings=settings,
+            transport=retry_source.transport(),
+        )
+
+    with patch("phcol.pipeline.airflow_ingestion.run_psa_ingestion", side_effect=retry_fixture):
+        retried_run = dag.test(logical_date=first_logical_date.add(minutes=4))
+    retry_ids = attempt_run_ids[retry_attempt_start:]
+    retried_ingestion = next(
+        ti for ti in retried_run.get_task_instances() if ti.task_id == "ingest_psa_cpi"
+    )
+    assert retried_run.state == DagRunState.SUCCESS
+    assert retried_ingestion.try_number == 2
+    assert len(retry_ids) == 2 and len(set(retry_ids)) == 2
+    with psycopg.connect(test_database_url) as conn:
+        retry_rows = conn.execute(
+            "SELECT status, error_class FROM raw.ingestion_run WHERE run_id = ANY(%s)"
+            " ORDER BY started_at",
+            (retry_ids,),
+        ).fetchall()
+    assert retry_rows == [("failed", "source_rejected"), ("succeeded", None)]
+    for retry_id in map(str, retry_ids):
+        assert retry_id in events.run_ids("airflow_ingestion_started")
+    print("airflow_retry_application_run_ids=" + ",".join(map(str, retry_ids)))
 
     dag.get_task("ingest_psa_cpi").retries = 0
     dag.get_task("build_dbt").retries = 0
@@ -180,24 +223,22 @@ def main() -> None:
         ).fetchone()
     assert failed_application_run == ("failed", "source_rejected")
 
-    with (
-        patch(
-            "phcol.pipeline.airflow_ingestion.run_psa_ingestion",
-            side_effect=ingest_fixture,
-        ),
-        patch(
-            "phcol.pipeline.airflow_dbt.run_dbt_build",
-            side_effect=subprocess.CalledProcessError(1, ["dbt", "build"]),
-        ) as failed_dbt,
-    ):
+    with psycopg.connect(test_database_url) as conn:  # real dbt failure: cpi_base_year not_null
+        conn.execute(
+            "UPDATE raw.psa_cpi_observation_version SET source_table_id = '0012M4ACP99'"
+            " WHERE ctid = (SELECT ctid FROM raw.psa_cpi_observation_version"
+            " WHERE superseded_by_run_id IS NULL LIMIT 1)"
+        )
+    with patch("phcol.pipeline.airflow_ingestion.run_psa_ingestion", side_effect=ingest_fixture):
         failed_dbt_run = dag.test(logical_date=first_logical_date.add(minutes=3))
     dbt_failure_states = {
         task_instance.task_id: task_instance.state
         for task_instance in failed_dbt_run.get_task_instances()
     }
     assert failed_dbt_run.state == DagRunState.FAILED
+    assert dbt_failure_states["ingest_psa_cpi"] == TaskInstanceState.SUCCESS
     assert dbt_failure_states["build_dbt"] == TaskInstanceState.FAILED
-    assert failed_dbt.call_count == 1
+    assert str(attempt_run_ids[-1]) in events.run_ids("airflow_dbt_build_failed")
 
     print("airflow_attempt_application_run_ids=" + ",".join(map(str, attempt_run_ids)))
 

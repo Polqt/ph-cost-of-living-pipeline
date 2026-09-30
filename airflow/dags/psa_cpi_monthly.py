@@ -95,7 +95,7 @@ def build_dbt(application_run_id: str) -> None:
 
     try:
         run_dbt_build()
-    except (subprocess.CalledProcessError, OSError) as error:
+    except Exception as error:
         _log_airflow_event(
             "airflow_dbt_build_failed",
             error=True,

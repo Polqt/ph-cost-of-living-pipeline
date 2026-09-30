@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -176,6 +177,37 @@ def _extract(
     log.info("manifest_written", extra={"files": len(landing.files)})
 
 
+def read_landed_logged(
+    storage: RawStorage, run_uri: str, run_id: UUID
+) -> tuple[dict[str, Any], dict[str, bytes]]:
+    fields: dict[str, Any] = {
+        "run_id": str(run_id),
+        "dataset": cpi.DATASET,
+        "backend": storage.backend,
+        "stage": "read",
+    }
+    started = time.perf_counter()
+    try:
+        manifest, files = read_landed(storage, run_uri)
+    except LandingError as e:
+        duration = time.perf_counter() - started
+        log.error(
+            "raw_storage_failed",
+            extra={**fields, "duration_s": duration, "error_class": e.error_class},
+        )
+        raise
+    log.info(
+        "raw_storage_completed",
+        extra={
+            **fields,
+            "duration_s": time.perf_counter() - started,
+            "object_count": len(files) + 1,  # Includes manifest.json.
+            "payload_bytes_read": sum(map(len, files.values())),  # Excludes manifest.json.
+        },
+    )
+    return manifest, files
+
+
 def load_landed_run(
     storage: RawStorage,
     run_uri: str,
@@ -184,9 +216,10 @@ def load_landed_run(
     database_url: str,
     *,
     replay: bool = False,
+    landed: tuple[dict[str, Any], dict[str, bytes]] | None = None,
 ) -> load.LoadCounts:
     """Validate and normalize a complete landed run, then load it in one transaction."""
-    manifest, files = read_landed(storage, run_uri)
+    manifest, files = landed or read_landed_logged(storage, run_uri, run_id)
     entries = manifest["files"]
     names = {entry["name"] for entry in entries}
     if len(names) != len(entries):
@@ -281,12 +314,13 @@ def replay(
     with log_context(run_id=str(run_id), dataset=dataset):
         load.start_run(database_url, run_id, dataset, None, None, mode="replay")
         try:
-            manifest, _ = read_landed(selected_storage, run_uri)
+            landed = read_landed_logged(selected_storage, run_uri, run_id)
+            manifest = landed[0]
             if manifest.get("dataset") != dataset:
                 raise InvalidRequest(f"unknown dataset in landing {manifest.get('dataset')!r}")
             load.set_replay_source(database_url, run_id, UUID(manifest["run_id"]))
             counts = load_landed_run(
-                selected_storage, run_uri, run_id, dataset, database_url, replay=True
+                selected_storage, run_uri, run_id, dataset, database_url, replay=True, landed=landed
             )
         except Exception as e:
             try:

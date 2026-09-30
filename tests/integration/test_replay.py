@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import psycopg
@@ -141,3 +142,46 @@ def test_replay_refuses_to_rewind_newer_observations(migrated_db: str, tmp_path:
         scalar(migrated_db, "SELECT error_class FROM raw.ingestion_run WHERE mode = 'replay'")
         == "invalid_request"
     )
+
+
+def _storage_events(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, object]]:
+    return [
+        r.__dict__
+        for r in caplog.records
+        if r.getMessage() == event and r.__dict__.get("stage") == "read"
+    ]
+
+
+def test_replay_logs_one_storage_read(
+    migrated_db: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    original = run_ingest(FakePxWeb(), migrated_db, tmp_path)
+    caplog.clear()
+    caplog.set_level(logging.INFO)
+
+    rebuilt = replay(original.landing_folder, database_url=migrated_db)
+
+    (event,) = _storage_events(caplog, "raw_storage_completed")
+    files = [p for p in original.landing_folder.iterdir()]
+    assert event["run_id"] == str(rebuilt.run_id)
+    assert event["backend"] == "filesystem"
+    assert event["object_count"] == len(files)  # Includes manifest.json.
+    payloads = [p for p in files if p.name != "manifest.json"]
+    assert event["payload_bytes_read"] == sum(p.stat().st_size for p in payloads)
+    assert isinstance(event["duration_s"], float)
+
+
+def test_replay_of_tampered_landing_logs_failed_storage_read(
+    migrated_db: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    original = run_ingest(FakePxWeb(), migrated_db, tmp_path)
+    data_file = next(original.landing_folder.glob("part-*.json"))
+    data_file.write_bytes(data_file.read_bytes() + b"tampered")
+    caplog.set_level(logging.INFO)
+
+    with pytest.raises(PipelineError):
+        replay(original.landing_folder, database_url=migrated_db)
+
+    (event,) = _storage_events(caplog, "raw_storage_failed")
+    assert event["error_class"] == "landing_integrity_error"
+    assert event["backend"] == "filesystem"

@@ -44,6 +44,8 @@ This table is the basis for freshness checks and future dashboards and alerts.
   backend, stage, storage duration, and known object/byte counts; failures also carry the canonical
   application `error_class`. Counts include successfully written objects and the manifest. These
   events omit object URIs, payload contents, credentials, and exception messages.
+- Reading a landing back for load or replay emits the same two events with `stage="read"`,
+  `object_count` (including the manifest) and `payload_bytes_read`, once per run.
 - Log **events**, not function entry/exit: request sent/failed/retried, payload preserved, validation summary, load committed, run finished.
 - Log levels: `INFO` milestones, `WARNING` unexpected but handled (unknown field, retry), `ERROR` run failure.
 

@@ -62,6 +62,10 @@ If T0 could not be written because PostgreSQL was unavailable, the task log stil
 attempted UUID, but no raw row may exist. The raw row remains authoritative for application status,
 counts, errors, and landing URI.
 
+CI (`tests/support/airflow_dag_run.py`, run with `dag.test()` in the pinned Airflow image) asserts
+this correlation from the captured events and the raw row. It also covers a real Airflow retry
+(first attempt `source_rejected`, second succeeds) and a real failing dbt test that fails `build_dbt`.
+
 No external alerting or production Airflow deployment is configured. Local Airflow runs only in the
 optional Docker Compose profile and is bound to loopback. See the [local development runbook](../runbooks/local-development.md).
 

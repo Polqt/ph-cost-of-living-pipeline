@@ -54,8 +54,8 @@ published at a past point in time.
    ```
 
    Check that the expected request bounds and resolved years are recorded, and `status` is
-   `succeeded`. Review quarantine counts before treating the full request as accepted. The task logs
-   include `application_run_id` after successful ingestion; that UUID matches `run_id`.
+   `succeeded`. Review quarantine counts before treating the full request as accepted. Each attempt's
+   `airflow_ingestion_started` event logs `application_run_id` at task start; that UUID matches `run_id`.
 
 5. Confirm `build_dbt` succeeded, then inspect the target mart, for example:
 
