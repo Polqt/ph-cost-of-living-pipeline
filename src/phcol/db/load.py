@@ -1,13 +1,15 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
+import psycopg
 from psycopg.types.json import Jsonb
 
-from phcol.core.errors import PipelineError, QuarantineThresholdExceeded
+from phcol.core.errors import InvalidRequest, PipelineError, QuarantineThresholdExceeded
 from phcol.db.connection import connect
-from phcol.psa.cpi import Cell, Observation
+from phcol.psa.cpi import SOURCE_TABLE_ID, Cell, Observation
 
 KEY = ("source_table_id", "geography_name", "commodity_code", "ref_year", "ref_period")
 KEY_MATCH = " AND ".join(f"v.{k} = s.{k}" for k in KEY)
@@ -73,6 +75,27 @@ def fail_run(database_url: str, run_id: UUID, error_class: str, message: str) ->
         )
 
 
+def _refuse_rewind(
+    conn: psycopg.Connection[Any], dataset: str, payloads: Sequence[PayloadRow]
+) -> None:
+    """A snapshot older than data already loaded would supersede newer versions with stale ones."""
+    fetched = [p.fetched_at for p in payloads if p.fetched_at is not None]
+    if not fetched:
+        return
+    row = conn.execute(
+        "SELECT max(p.fetched_at) FROM raw.source_payload p"
+        " JOIN raw.ingestion_run r USING (run_id)"
+        " WHERE r.dataset = %s AND r.status = 'succeeded'",
+        (dataset,),
+    ).fetchone()
+    newest = row[0] if row else None
+    if newest is not None and newest > max(fetched):
+        raise InvalidRequest(
+            f"snapshot fetched {max(fetched).isoformat()} is older than loaded data fetched"
+            f" {newest.isoformat()}; loading it would rewind newer observations"
+        )
+
+
 def load_snapshot(
     database_url: str,
     *,
@@ -89,6 +112,7 @@ def load_snapshot(
 ) -> LoadCounts:
     with connect(database_url) as conn, conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (dataset,))
+        _refuse_rewind(conn, dataset, payloads)
         with conn.cursor() as cur:
             cur.executemany(
                 "INSERT INTO raw.source_payload"
@@ -174,7 +198,7 @@ def load_snapshot(
                     file_name,
                     rule,
                     reason,
-                    "0012M4ACP22" if cell else None,
+                    SOURCE_TABLE_ID if cell else None,
                     cell.geography_name if cell else None,
                     cell.commodity_code if cell else None,
                     cell.ref_year if cell else None,

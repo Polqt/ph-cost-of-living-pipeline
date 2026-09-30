@@ -120,3 +120,24 @@ def test_replay_rejects_manifest_missing_a_data_part(migrated_db: str, tmp_path:
         )
         == 0
     )
+
+
+def test_replay_refuses_to_rewind_newer_observations(migrated_db: str, tmp_path: Path) -> None:
+    fake = FakePxWeb()
+    older = run_ingest(fake, migrated_db, tmp_path)
+    key = ("PHILIPPINES", "0", 2026, "Jan")
+    fake.values[key] = "999.0000000000000"
+    run_ingest(fake, migrated_db, tmp_path)
+
+    with pytest.raises(PipelineError, match="rewind"):
+        replay(older.landing_folder, database_url=migrated_db)
+
+    current = (
+        "SELECT raw_value FROM raw.psa_cpi_observation_version WHERE superseded_by_run_id IS NULL"
+        " AND geography_name = %s AND commodity_code = %s AND ref_year = %s AND ref_period = %s"
+    )
+    assert scalar(migrated_db, current, key) == "999.0000000000000"
+    assert (
+        scalar(migrated_db, "SELECT error_class FROM raw.ingestion_run WHERE mode = 'replay'")
+        == "invalid_request"
+    )

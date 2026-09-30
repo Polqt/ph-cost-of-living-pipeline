@@ -41,7 +41,7 @@ and dbt boundaries.
 
 | Task | Retries | Delay | Timeout | Behavior |
 |---|---:|---:|---:|---|
-| `ingest_psa_cpi` | 1 | 15 minutes | 45 minutes | A retry calls the same application ingest boundary and may make another PSA request. Each attempt has its own application `run_id`. |
+| `ingest_psa_cpi` | 1 | 15 minutes | 60 minutes (worst-case PSA retries are ~50 minutes per year of scope) | A retry calls the same application ingest boundary and may make another PSA request. Each attempt has its own application `run_id`. |
 | `build_dbt` | 1 | 5 minutes | 30 minutes | A retry rebuilds from committed raw data; it does not repeat ingestion. |
 
 A failed ingestion prevents dbt from running. A terminal dbt failure marks the DAG run failed while

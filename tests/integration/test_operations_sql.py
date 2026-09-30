@@ -80,7 +80,7 @@ def test_runbook_queries_distinguish_run_health_and_show_quality_evidence(
             "INSERT INTO raw.ingestion_run"
             " (run_id, dataset, mode, status, started_at)"
             " VALUES (%s, 'psa_cpi_2018_newgeo', 'ingest', 'running', %s)",
-            (stale_run, now - timedelta(hours=2)),
+            (stale_run, now - timedelta(hours=3)),
         )
         for _run_id, value, superseded_by in (
             (original_run, 100.0, revision_run),

@@ -39,7 +39,7 @@ def _log_airflow_event(event: str, *, error: bool = False, **fields: str | int |
     task_id="ingest_psa_cpi",
     retries=1,
     retry_delay=timedelta(minutes=15),
-    execution_timeout=timedelta(minutes=45),
+    execution_timeout=timedelta(minutes=60),  # > worst-case HTTP retries (~50 min per year)
 )
 def ingest_psa_cpi() -> str:
     context = get_current_context()

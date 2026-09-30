@@ -32,8 +32,8 @@ also suitable for copying into HeidiSQL's query tab.
 
 ### Latest success, latest failure, and stale unknown runs
 
-The stale threshold is 60 minutes. A stale `running` row means **needs investigation**; it is not a
-failure classification. CLI runs have no Airflow timeout, so this is an operator signal only.
+The stale threshold is 120 minutes: the 60-minute ingest timeout plus a 60-minute grace. A stale
+`running` row means **needs investigation**; it is not a failure classification. CLI runs have no Airflow timeout, so this is an operator signal only.
 
 ```sql
 -- operation: run_health
@@ -66,7 +66,7 @@ UNION ALL
        observations_unchanged, cells_quarantined, landing_uri, error_class
 FROM raw.ingestion_run
 WHERE status = 'running'
-  AND started_at < clock_timestamp() - INTERVAL '60 minutes')
+  AND started_at < clock_timestamp() - INTERVAL '120 minutes')
 ORDER BY signal, started_at;
 ```
 

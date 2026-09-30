@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,13 @@ from phcol.pipeline.storage import (
     storage_for_uri,
     storage_from_settings,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_storage_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.startswith(("PHCOL_OBJECT_STORAGE_", "PHCOL_RAW_STORAGE_")):
+            monkeypatch.delenv(name)
 
 
 def _settings(**values: object) -> Settings:
