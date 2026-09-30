@@ -27,5 +27,6 @@ Example: `feat(psa): add idempotent CPI load into raw schema`
 
 ## Agents
 
-Agents **never commit, push, tag, or rewrite history unless explicitly asked.**
+Agents **never commit, tag, or rewrite history unless explicitly asked.** They push only after the
+work is tested and verified and CI is green (see AGENTS.md, "Pushing"); never force-push.
 They prepare the change and propose a commit message.

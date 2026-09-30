@@ -143,7 +143,7 @@ Agents MUST NOT:
 - delete or weaken tests because they fail
 - redesign architecture, or implement future milestones, without agreement
 - introduce dependencies without a stated reason
-- commit, push, or tag unless explicitly asked
+- commit or tag unless explicitly asked, or push except as allowed under "Pushing" below
 
 ## Commit messages
 
@@ -159,7 +159,7 @@ Agents MUST NOT:
 - If CI is red, or local checks fail, do **not** push. Fix the failure first (`gh run view <id> --log-failed`).
 - After pushing, watch the run (`gh run watch <id> --exit-status`) and report the result. If it
   turns red, say so and fix it before anything else. A skipped job is not a pass: report it.
-- Pushing still needs the owner's explicit request (see Rules).
+- When work is done, tested and verified, and CI is green, push without asking. Never force-push.
 
 ## Definition of done
 
