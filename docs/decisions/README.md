@@ -66,3 +66,4 @@ Created when their milestone starts, not speculatively.
 | 007 | Parquet usage and conventions | M3 (only if a consumer exists) |
 | 008 | Snowflake adoption | M6 |
 | 009 | DOE feasibility / extraction approach | M4 |
+| [010](010-local-s3-compatible-storage.md) | Local S3-compatible storage for development and CI (keep AIStor Free), Accepted | M3A |

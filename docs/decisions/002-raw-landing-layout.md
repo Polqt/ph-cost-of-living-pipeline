@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-09-28).
+Accepted (2026-09-28). Owner confirmed acceptance on 2026-09-30.
 
 ## Context
 

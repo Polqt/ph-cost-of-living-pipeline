@@ -3,7 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from phcol.core.errors import PipelineError
+from phcol.core.errors import InvalidRequest, PipelineError
 from tests.support.fake_pxweb import FakePxWeb
 from tests.support.pipeline import SCOPE_2026, run_ingest, scalar
 
@@ -43,17 +43,17 @@ def test_rerun_after_interrupted_fetch_recovers_cleanly(migrated_db: str, tmp_pa
     assert scalar(migrated_db, "SELECT count(*) FROM raw.psa_cpi_observation_version") == SCOPE_2026
 
 
-def test_start_before_scope_fails_after_metadata_without_data_requests(
-    migrated_db: str, tmp_path: Path
+@pytest.mark.parametrize(("start", "end"), [("2025-12", None), (None, "2025-12")])
+def test_range_before_scope_is_rejected_without_run_row_or_network(
+    migrated_db: str, tmp_path: Path, start: str | None, end: str | None
 ) -> None:
     fake = FakePxWeb()
 
-    with pytest.raises(PipelineError, match="backcast tables"):
-        run_ingest(fake, migrated_db, tmp_path, start="2025-12")
+    with pytest.raises(InvalidRequest, match="backcast tables"):
+        run_ingest(fake, migrated_db, tmp_path, start=start, end=end)
 
-    assert [request.method for request in fake.requests] == ["GET", "GET"]
-    assert scalar(migrated_db, "SELECT status FROM raw.ingestion_run") == "failed"
-    assert scalar(migrated_db, "SELECT error_class FROM raw.ingestion_run") == "invalid_request"
+    assert fake.requests == []
+    assert scalar(migrated_db, "SELECT count(*) FROM raw.ingestion_run") == 0
 
 
 @pytest.mark.parametrize(

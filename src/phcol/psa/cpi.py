@@ -373,11 +373,6 @@ def years_in_scope(available: list[str], start: str | None, end: str | None) -> 
     """Whole years (PXWeb selects Year x Period) within [start, end] and >= FIRST_YEAR."""
     validate_range(start, end)
     first = int(start[:4]) if start else FIRST_YEAR
-    if first < FIRST_YEAR:
-        raise InvalidRequest(
-            f"start {start} is before the dataset scope ({FIRST_YEAR} onward); "
-            "earlier history is in the PSA backcast tables"
-        )
     latest = max(map(int, available))
     last = int(end[:4]) if end else latest
     if last > latest:
@@ -397,3 +392,9 @@ def validate_range(start: str | None, end: str | None) -> None:
             raise InvalidRequest(f"{name} must be a valid YYYY-MM date, got {value!r}")
     if start and end and start > end:
         raise InvalidRequest(f"start {start} is after end {end}")
+    for name, value in (("start", start), ("end", end)):
+        if value is not None and int(value[:4]) < FIRST_YEAR:
+            raise InvalidRequest(
+                f"{name} {value} is before the dataset scope ({FIRST_YEAR} onward); "
+                "earlier history is in the PSA backcast tables"
+            )
