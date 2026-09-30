@@ -125,4 +125,14 @@ def test_dbt_freshness_uses_only_successful_psa_ingest_runs(
         model for model in manifest["nodes"].values() if model["name"] == "fct_cpi_annual_average"
     )
     assert any("stg_psa_cpi__observations" in node for node in annual_model["depends_on"]["nodes"])
+    model_materializations = {
+        model["name"]: (model["config"]["materialized"], model["description"])
+        for model in manifest["nodes"].values()
+        if model["resource_type"] == "model"
+    }
+    assert model_materializations["stg_psa_cpi__observations"][0] == "view"
+    assert model_materializations["dim_month"][0] == "view"
+    assert model_materializations["fct_cpi_monthly"][0] == "table"
+    assert model_materializations["fct_cpi_annual_average"][0] == "table"
+    assert all(description.strip() for _, description in model_materializations.values())
     assert (target_path / "catalog.json").is_file()

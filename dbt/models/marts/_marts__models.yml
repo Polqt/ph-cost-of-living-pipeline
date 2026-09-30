@@ -5,6 +5,7 @@ models:
     description: >
       Calendar month dimension covering the observed CPI monthly date span. Grain is one row per
       month_start_date; annual Ave observations do not create calendar months.
+      Materialized as a view.
     columns:
       - name: month_start_date
         description: First day of the calendar month; natural key.
@@ -44,6 +45,8 @@ models:
       from the exact same month one calendar year earlier, matched on source table, geography, and
       commodity. It is NULL without valid CPI in both periods; the current 2026-only raw scope has
       no 2025 comparison baseline.
+      Materialized as a full-rebuild table so accepted revisions refresh current CPI and dependent
+      YoY calculations on the next dbt build.
     columns:
       - name: source_table_id
         description: Source table identity, including CPI base and geography vintage.
@@ -122,6 +125,7 @@ models:
       per source_table_id, geography_name, commodity_code, and ref_year. Values are retained as
       published and are not recomputed from monthly observations. CPI is non-additive; unavailable
       values remain NULL with their status. Accepted raw revisions appear after a full dbt build.
+      Materialized as a full-rebuild table.
     columns:
       - name: source_table_id
         description: Source table identity, including CPI base and geography vintage.

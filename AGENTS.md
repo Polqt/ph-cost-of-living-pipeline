@@ -62,6 +62,29 @@ Always: [project overview](docs/project/overview.md), [architecture overview](do
 
 Do not read every file for a tiny task. Do read enough to know which constraints apply.
 
+### Agent skills
+
+Use repository-local skills from `.agents/skills/` (Codex) and `.claude/skills/`
+(Claude Code) when their task matches:
+
+- `data-pipeline-review`, `data-modeling`, `data-quality`, `data-testing`, and
+  `postgres-data-engineering` cover this project's pipelines, models, data rules,
+  tests, and PostgreSQL.
+- `explore-data` profiles unfamiliar datasets before analysis. Anthropic's data
+  plugin README also names `data-exploration`, but currently ships no standalone
+  skill by that name; use `explore-data` for that profiling and pattern discovery.
+- `sql-queries` is a dialect reference when writing or tuning SQL. Follow this
+  project's PostgreSQL/dbt standards and `postgres-data-engineering` for project
+  specific choices.
+- `validate-data` reviews analytical methodology, calculations, and conclusions
+  before sharing. Use project data-quality/testing/review skills for pipeline
+  contracts and ingestion correctness.
+
+For external engineering research, use `research` to find and cite primary
+sources. When Jev (`typesafe-ai`) is available, use it to assess or rank retrieved
+evidence for relevance; Jev does not retrieve sources or establish facts. Keep
+citations attached to claims and report when Jev is unavailable.
+
 ### 2. Inspect before changing
 
 Before modifying existing behavior:

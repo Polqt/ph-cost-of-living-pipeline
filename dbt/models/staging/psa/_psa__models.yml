@@ -7,6 +7,7 @@ models:
       source_table_id, geography_name, commodity_code, ref_year, and ref_period. Both monthly
       observations and the separate Ave annual-average period are retained. CPI uses a 2018=100
       base; indexes are non-additive. Explicit not_available observations keep a NULL value.
+      Materialized as a view so it always reflects the accepted current raw versions.
     columns:
       - name: source_table_id
         description: Source table identity; part of the natural key and base/vintage identity.

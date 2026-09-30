@@ -197,13 +197,26 @@ revisions and recompute YoY. No PSA request is made by dbt.
 
 Check source freshness separately from the build. The check uses only successful PSA `ingest` runs
 for `psa_cpi_2018_newgeo`; successful replay and failed runs do not count. Its 45-day warning and
-75-day error thresholds are starting operational values, not a verified PSA service-level promise.
+75-day error thresholds are adjustable starting values, not a verified PSA service-level promise.
+Adjust them if observed PSA release timing supports different thresholds.
 Generate and serve the model docs to inspect descriptions and lineage:
 
 ```powershell
 uv run --env-file .env dbt source freshness --project-dir dbt --profiles-dir dbt --target dev
 uv run --env-file .env dbt docs generate --project-dir dbt --profiles-dir dbt --target dev
 uv run --env-file .env dbt docs serve --project-dir dbt --profiles-dir dbt --target dev
+```
+
+If a source value disappears or changes to `..`, inspect `raw.quarantine` for the rejected cell.
+For `value_disappeared`, M1B keeps the previous accepted observation current, so the marts continue
+to show that accepted value until a valid replacement is ingested. In HeidiSQL's query tab, use:
+
+```sql
+SELECT created_at, run_id, rule, reason, source_table_id, geography_name,
+       commodity_code, ref_year, ref_period, raw_record
+FROM raw.quarantine
+ORDER BY created_at DESC
+LIMIT 50;
 ```
 
 CI parses the dbt project and runs its complete build and tests through the PostgreSQL-backed
