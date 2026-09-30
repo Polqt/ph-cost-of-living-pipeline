@@ -52,11 +52,13 @@ application runs, replay, and dbt-only recovery, follow the [pipeline-failure ru
 ## Observability
 
 Airflow shows DAG run state, task state, attempt count, timing, and task logs. Task log events include
-`airflow_dag_id`, `airflow_run_id`, `airflow_task_id`, and `airflow_try_number`. After successful
-ingestion, the `airflow_ingestion_succeeded` event also contains `application_run_id`; use that UUID
-to query `raw.ingestion_run`. On a failed ingestion, the application UUID may not reach the Airflow
-log, so identify its raw row by dataset, requested range, and `started_at` around the failed task
-attempt. The raw row remains authoritative for application status, counts, errors, and landing URI.
+`airflow_dag_id`, `airflow_run_id`, `airflow_task_id`, and `airflow_try_number`. Before each
+ingestion attempt, `airflow_ingestion_started` also logs an `application_run_id`; the adapter passes
+that UUID to the existing application boundary, which uses it for `raw.ingestion_run`. Each retry
+gets a new application UUID. The success event repeats the UUID. Use it to query the exact raw run
+even when ingestion fails after T0. If T0 could not be written because PostgreSQL was unavailable,
+the task log still identifies the attempted UUID, but no raw row may exist. The raw row remains
+authoritative for application status, counts, errors, and landing URI.
 
 No external alerting or production Airflow deployment is configured. Local Airflow runs only in the
 optional Docker Compose profile and is bound to loopback. See the [local development runbook](../runbooks/local-development.md).

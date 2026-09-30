@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -165,3 +166,13 @@ def test_airflow_dag_runs_mocked_ingestion_then_dbt_and_replays_safely(
     assert "airflow_run_id=manual__" in output
     assert "airflow_task_id=build_dbt" in output
     assert "airflow_dbt_build_failed airflow_dag_id=psa_cpi_monthly" in output
+    attempt_ids_match = re.search(r"airflow_attempt_application_run_ids=([0-9a-f,-]+)", output)
+    assert attempt_ids_match is not None
+    attempt_ids = attempt_ids_match.group(1).split(",")
+    assert len(attempt_ids) == 3 and len(set(attempt_ids)) == 3
+    for application_run_id in attempt_ids:
+        assert re.search(
+            rf"airflow_ingestion_started[^\r\n]*airflow_dag_id=psa_cpi_monthly"
+            rf"[^\r\n]*application_run_id={application_run_id}(?:\s|$)",
+            output,
+        )

@@ -36,9 +36,11 @@ committed but the marts may still reflect the previous build.
    LIMIT 15;
    ```
 
-   A successful `ingest_psa_cpi` task logs `application_run_id`; match it to `run_id`. If ingestion
-   failed before returning, use the dataset, requested range, and task-attempt time to identify its
-   row. Airflow's run ID and the application's `run_id` are different identifiers.
+   The `airflow_ingestion_started` event logs `application_run_id` before each attempt and passes
+   that UUID to `ingest()`. Match it directly to `raw.ingestion_run.run_id`, including on failure.
+   Each Airflow retry has a different application UUID. Airflow's run ID and the application's
+   `run_id` are different identifiers. If the row is absent, check whether PostgreSQL was
+   unavailable before T0 could be written; preserve the task log as evidence.
 
 3. If `ingest_psa_cpi` is **up for retry**, let its configured single retry run after 15 minutes.
    If it is terminally failed, fix the cause before clearing it:

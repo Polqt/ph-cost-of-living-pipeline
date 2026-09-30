@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 from datetime import timedelta
+from uuid import uuid4
 
 import pendulum
 from airflow.sdk import DAG, Param, get_current_context, task
@@ -43,22 +44,25 @@ def _log_airflow_event(event: str, *, error: bool = False, **fields: str | int |
 def ingest_psa_cpi() -> str:
     context = get_current_context()
     start, end = ingestion_bounds_from_params(context["params"])
+    application_run_id = uuid4()
+    application_run_id_text = str(application_run_id)
     _log_airflow_event(
         "airflow_ingestion_started",
         **_airflow_task_fields(),
+        application_run_id=application_run_id_text,
         start=start,
         end=end,
     )
 
     from phcol.pipeline.airflow_ingestion import run_psa_ingestion
 
-    application_run_id = run_psa_ingestion(start=start, end=end)
+    run_psa_ingestion(run_id=application_run_id, start=start, end=end)
     _log_airflow_event(
         "airflow_ingestion_succeeded",
         **_airflow_task_fields(),
-        application_run_id=application_run_id,
+        application_run_id=application_run_id_text,
     )
-    return application_run_id
+    return application_run_id_text
 
 
 @task(

@@ -48,12 +48,14 @@ def ingest(
     landing_root: Path,
     http: httpx.Client,
     storage: RawStorage | None = None,
+    run_id: UUID | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RunResult:
     if dataset != cpi.DATASET:
         raise InvalidRequest(f"unknown dataset {dataset!r}; known: {cpi.DATASET}")
     cpi.validate_range(start, end)
-    run_id, started = uuid4(), datetime.now(UTC)
+    run_id = run_id if run_id is not None else uuid4()
+    started = datetime.now(UTC)
     selected_storage = storage if storage is not None else FilesystemRawStorage(landing_root)
     with log_context(run_id=str(run_id), dataset=dataset):
         log.info("run_started", extra={"start": start, "end": end})

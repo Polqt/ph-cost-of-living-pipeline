@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
+from uuid import UUID
 
 if TYPE_CHECKING:
     import httpx
@@ -22,6 +23,7 @@ def ingestion_bounds_from_params(
 
 def run_psa_ingestion(
     *,
+    run_id: UUID | None = None,
     start: str | None = None,
     end: str | None = None,
     settings: Settings | None = None,
@@ -45,5 +47,6 @@ def run_psa_ingestion(
             landing_root=configured.landing_root,
             http=http,
             storage=storage,
+            run_id=run_id,
         )
     return str(result.run_id)

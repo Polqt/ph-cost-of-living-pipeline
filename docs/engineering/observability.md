@@ -33,7 +33,11 @@ This table is the basis for freshness checks and future dashboards and alerts.
 ## Logging
 
 - Structured (key=value or JSON), one logger per module, to stdout.
-- Every log line in a run carries `run_id`, `dataset`.
+- Application log lines in a run carry `run_id`, `dataset`. For Airflow ingestion, the
+  `airflow_ingestion_started` task event records that same application UUID together with Airflow
+  DAG/run/task/attempt identifiers before calling the ingestion boundary. Each task retry has its
+  own application run ID; the ID remains available in Airflow logs if the raw T0 row cannot be
+  written.
 - Log **events**, not function entry/exit: request sent/failed/retried, payload preserved, validation summary, load committed, run finished.
 - Log levels: `INFO` milestones, `WARNING` unexpected but handled (unknown field, retry), `ERROR` run failure.
 

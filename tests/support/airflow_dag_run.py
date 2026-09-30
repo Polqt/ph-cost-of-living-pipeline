@@ -7,7 +7,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+import httpx
 
 # These imports are provided by the dedicated Airflow image, not the default uv environment.
 import pendulum  # type: ignore[import-not-found]
@@ -64,8 +66,14 @@ def main() -> None:
             raw_storage_backend="filesystem",
         )
 
-        def ingest_fixture(*, start: str | None = None, end: str | None = None) -> str:
+        attempt_run_ids: list[UUID] = []
+
+        def ingest_fixture(
+            *, run_id: UUID, start: str | None = None, end: str | None = None
+        ) -> str:
+            attempt_run_ids.append(run_id)
             return run_psa_ingestion(
+                run_id=run_id,
                 start=start,
                 end=end,
                 settings=settings,
@@ -110,10 +118,25 @@ def main() -> None:
 
     dag.get_task("ingest_psa_cpi").retries = 0
     dag.get_task("build_dbt").retries = 0
+    failed_source = FakePxWeb()
+    failed_source.data_faults = [httpx.Response(400, content=b"rejected query")]
+
+    def failed_ingestion_fixture(
+        *, run_id: UUID, start: str | None = None, end: str | None = None
+    ) -> str:
+        attempt_run_ids.append(run_id)
+        return run_psa_ingestion(
+            run_id=run_id,
+            start=start,
+            end=end,
+            settings=settings,
+            transport=failed_source.transport(),
+        )
+
     with (
         patch(
             "phcol.pipeline.airflow_ingestion.run_psa_ingestion",
-            side_effect=RuntimeError("expected ingestion failure"),
+            side_effect=failed_ingestion_fixture,
         ),
         patch("phcol.pipeline.airflow_dbt.run_dbt_build") as dbt_after_ingestion_failure,
     ):
@@ -125,6 +148,12 @@ def main() -> None:
     assert failed_ingestion_run.state == DagRunState.FAILED
     assert ingestion_failure_states["build_dbt"] == TaskInstanceState.UPSTREAM_FAILED
     dbt_after_ingestion_failure.assert_not_called()
+    with psycopg.connect(test_database_url) as conn:
+        failed_application_run = conn.execute(
+            "SELECT status, error_class FROM raw.ingestion_run WHERE run_id = %s",
+            (attempt_run_ids[-1],),
+        ).fetchone()
+    assert failed_application_run == ("failed", "source_rejected")
 
     with patch(
         "phcol.pipeline.airflow_dbt.run_dbt_build",
@@ -141,6 +170,8 @@ def main() -> None:
     assert failed_dbt_run.state == DagRunState.FAILED
     assert dbt_failure_states["build_dbt"] == TaskInstanceState.FAILED
     assert failed_dbt.call_count == 1
+
+    print("airflow_attempt_application_run_ids=" + ",".join(map(str, attempt_run_ids)))
 
     with psycopg.connect(test_database_url) as conn:
         for suffix in ("staging", "marts"):
