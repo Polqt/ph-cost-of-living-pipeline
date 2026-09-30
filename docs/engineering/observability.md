@@ -39,6 +39,11 @@ This table is the basis for freshness checks and future dashboards and alerts.
   own application run ID; failure and success events retain it. TaskFlow passes the successful ID
   to dbt, whose task events identify the raw run being modeled. The ingestion ID remains available
   in Airflow logs if the raw T0 row cannot be written.
+- Raw landing emits `raw_storage_completed` after the manifest and listed objects pass verification,
+  and `raw_storage_failed` for classified landing/storage failures. Both carry `run_id`, `dataset`,
+  backend, stage, storage duration, and known object/byte counts; failures also carry the canonical
+  application `error_class`. Counts include successfully written objects and the manifest. These
+  events omit object URIs, payload contents, credentials, and exception messages.
 - Log **events**, not function entry/exit: request sent/failed/retried, payload preserved, validation summary, load committed, run finished.
 - Log levels: `INFO` milestones, `WARNING` unexpected but handled (unknown field, retry), `ERROR` run failure.
 

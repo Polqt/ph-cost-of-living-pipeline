@@ -6,7 +6,7 @@ import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import quote, unquote, urlsplit
 from uuid import UUID
 
@@ -32,6 +32,9 @@ MAX_SINGLE_PUT_BYTES = 5_000_000_000
 class RawStorage(Protocol):
     """The run-object operations required by landing, validation, and replay."""
 
+    @property
+    def backend(self) -> Literal["filesystem", "s3"]: ...
+
     def new_run_uri(self, source: str, dataset: str, run_id: UUID, started_at: datetime) -> str: ...
 
     def create_run(self, run_uri: str) -> None: ...
@@ -45,6 +48,8 @@ class RawStorage(Protocol):
 
 class FilesystemRawStorage:
     """Filesystem implementation that reads existing file-URI landings."""
+
+    backend: Literal["filesystem"] = "filesystem"
 
     def __init__(self, root: Path | None = None) -> None:
         self.root = root if root is not None else Path("data/landing")
@@ -112,6 +117,8 @@ class FilesystemRawStorage:
 
 class S3RawStorage:
     """S3-compatible storage using create-only single-request object writes."""
+
+    backend: Literal["s3"] = "s3"
 
     def __init__(self, client: BaseClient, bucket: str) -> None:
         _validate_bucket_name(bucket)

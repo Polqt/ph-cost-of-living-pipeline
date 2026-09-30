@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -141,12 +142,26 @@ def test_aistor_rejects_bad_checksum_and_preserves_immutable_bytes(
 
 
 def test_aistor_ingest_and_replay_round_trip_with_postgres(
-    local_s3_run: tuple[S3RawStorage, str], migrated_db: str, tmp_path: Path
+    local_s3_run: tuple[S3RawStorage, str],
+    migrated_db: str,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.INFO)
     storage, _ = local_s3_run
     fake = FakePxWeb()
     result = run_ingest(fake, migrated_db, tmp_path, storage=storage)
     assert result.landing_uri.startswith(f"s3://{storage.bucket}/source=psa/")
+    storage_event = next(
+        record
+        for record in caplog.records
+        if record.getMessage() == "raw_storage_completed"
+        and record.__dict__["run_id"] == str(result.run_id)
+    )
+    assert storage_event.__dict__["backend"] == "s3"
+    assert storage_event.__dict__["stage"] == "landing"
+    assert storage_event.__dict__["object_count"] > 1
+    assert storage_event.__dict__["bytes_written"] > 0
     assert (
         scalar(
             migrated_db,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import UUID
@@ -34,22 +35,34 @@ class RunLanding:
         self.storage = storage
         self.run_uri = run_uri
         self.files: list[LandedFile] = []
+        self.storage_elapsed_s = 0.0
+        self.object_count = 0
+        self.bytes_written = 0
 
     @classmethod
     def create(cls, storage: RawStorage, run_uri: str) -> RunLanding:
+        started = time.perf_counter()
         storage.create_run(run_uri)
-        return cls(storage, run_uri)
+        landing = cls(storage, run_uri)
+        landing.storage_elapsed_s += time.perf_counter() - started
+        return landing
 
     def write(self, name: str, kind: str, data: bytes, http: dict[str, Any] | None = None) -> None:
         try:
             validate_object_name(name)
         except ValueError as e:
             raise LandingError(str(e)) from e
-        self.storage.put(self.run_uri, name, data)
+        started = time.perf_counter()
         try:
-            stored = self.storage.read(self.run_uri, name)
-        except FileNotFoundError as e:
-            raise LandingIncomplete(f"object missing after write: {name}") from e
+            self.storage.put(self.run_uri, name, data)
+            self.object_count += 1
+            self.bytes_written += len(data)
+            try:
+                stored = self.storage.read(self.run_uri, name)
+            except FileNotFoundError as e:
+                raise LandingIncomplete(f"object missing after write: {name}") from e
+        finally:
+            self.storage_elapsed_s += time.perf_counter() - started
         sha256 = hashlib.sha256(data).hexdigest()
         if len(stored) != len(data) or hashlib.sha256(stored).hexdigest() != sha256:
             raise LandingIntegrityError(f"read-back verification failed for {name}")
@@ -65,10 +78,15 @@ class RunLanding:
             "manifest_version": MANIFEST_VERSION,
             "files": [asdict(f) for f in self.files],
         }
-        self.storage.put(
-            self.run_uri, MANIFEST, json.dumps(manifest, indent=2, default=str).encode()
-        )
-        read_landed(self.storage, self.run_uri)
+        manifest_bytes = json.dumps(manifest, indent=2, default=str).encode()
+        started = time.perf_counter()
+        try:
+            self.storage.put(self.run_uri, MANIFEST, manifest_bytes)
+            self.object_count += 1
+            self.bytes_written += len(manifest_bytes)
+            read_landed(self.storage, self.run_uri)
+        finally:
+            self.storage_elapsed_s += time.perf_counter() - started
 
 
 def read_landed(storage: RawStorage, run_uri: str) -> tuple[dict[str, Any], dict[str, bytes]]:

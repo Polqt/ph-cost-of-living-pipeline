@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 import pytest
@@ -22,6 +23,8 @@ RUN_ID = UUID("7cd6a42d-8864-4c08-9e1c-21d4cd80f324")
 
 
 class CorruptingStorage:
+    backend: Literal["filesystem"] = "filesystem"
+
     def __init__(self) -> None:
         self.storage = FilesystemRawStorage()
 

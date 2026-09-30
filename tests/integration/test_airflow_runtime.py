@@ -177,7 +177,8 @@ def test_airflow_dag_runs_mocked_ingestion_then_dbt_and_replays_safely(
             output,
         )
     assert re.search(
-        rf"airflow_ingestion_failed[^\r\n]*application_run_id={attempt_ids[2]}(?:\s|$)",
+        rf"airflow_ingestion_failed[^\r\n]*application_run_id={attempt_ids[2]}"
+        rf"[^\r\n]*error_class=source_rejected(?:\s|$)",
         output,
     )
     for application_run_id in (attempt_ids[0], attempt_ids[1], attempt_ids[3]):

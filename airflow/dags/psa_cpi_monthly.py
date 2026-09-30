@@ -59,12 +59,15 @@ def ingest_psa_cpi() -> str:
     try:
         run_psa_ingestion(run_id=application_run_id, start=start, end=end)
     except Exception as error:
+        from phcol.pipeline.ingest import error_class_for
+
         _log_airflow_event(
             "airflow_ingestion_failed",
             error=True,
             **_airflow_task_fields(),
             application_run_id=application_run_id_text,
-            error_class=type(error).__name__,
+            error_class=error_class_for(error),
+            exception_type=type(error).__name__,
         )
         raise
     _log_airflow_event(

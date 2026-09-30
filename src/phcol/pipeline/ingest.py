@@ -72,7 +72,7 @@ def ingest(
             )
             counts = load_landed_run(selected_storage, run_uri, run_id, dataset, database_url)
         except Exception as e:
-            error_class = _error_class(e)
+            error_class = error_class_for(e)
             log.exception("run_failed", extra={"error_class": error_class})
             try:
                 load.fail_run(database_url, run_id, error_class, f"{type(e).__name__}: {e}")
@@ -84,7 +84,7 @@ def ingest(
         return RunResult(run_id, "succeeded", run_uri, counts)
 
 
-def _error_class(e: Exception) -> str:
+def error_class_for(e: Exception) -> str:
     if isinstance(e, PipelineError):
         return e.error_class
     if isinstance(e, psycopg.Error):
@@ -100,43 +100,78 @@ def _extract(
     end: str | None,
     source: OpenStatClient,
 ) -> None:
-    landing = RunLanding.create(storage, run_uri)
+    started = time.perf_counter()
+    landing: RunLanding | None = None
+    try:
+        landing = RunLanding.create(storage, run_uri)
 
-    def land(name: str, kind: str, fetched: Fetched) -> None:
-        http = {
-            "status": fetched.status,
-            "headers": fetched.headers,
-            "fetched_at": fetched.fetched_at.isoformat(),
-            "elapsed_s": fetched.elapsed_s,
-        }
-        landing.write(name, kind, fetched.body, http)
+        def land(name: str, kind: str, fetched: Fetched) -> None:
+            http = {
+                "status": fetched.status,
+                "headers": fetched.headers,
+                "fetched_at": fetched.fetched_at.isoformat(),
+                "elapsed_s": fetched.elapsed_s,
+            }
+            landing.write(name, kind, fetched.body, http)
 
-    land("listing.json", "listing", source.get(cpi.FOLDER))
-    metadata = source.get(TABLE_PATH)
-    land("metadata.json", "metadata", metadata)
-    table = cpi.resolve_metadata(metadata.body)
-    for warning in table.warnings:
-        log.warning("contract_warning", extra={"detail": warning})
-    years = cpi.years_in_scope(table.years, start, end)
+        land("listing.json", "listing", source.get(cpi.FOLDER))
+        metadata = source.get(TABLE_PATH)
+        land("metadata.json", "metadata", metadata)
+        table = cpi.resolve_metadata(metadata.body)
+        for warning in table.warnings:
+            log.warning("contract_warning", extra={"detail": warning})
+        years = cpi.years_in_scope(table.years, start, end)
+        log.info(
+            "range_resolved", extra={"requested_start": start, "requested_end": end, "years": years}
+        )
+
+        for i, plan in enumerate(cpi.plan_queries(table, years), start=1):
+            landing.write(f"part-{i:04d}.request.json", "request", plan.body)
+            land(f"part-{i:04d}.json", "data", source.post(TABLE_PATH, plan.body))
+
+        landing.write_manifest(
+            run_id=run_id,
+            source=SOURCE,
+            dataset=cpi.DATASET,
+            source_table_id=cpi.SOURCE_TABLE_ID,
+            contract_version=cpi.CONTRACT_VERSION,
+            requested_start=start,
+            requested_end=end,
+            resolved_years=[int(y) for y in years],
+            requests_made=source.requests_made,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+    except LandingError as e:
+        log.error(
+            "raw_storage_failed",
+            extra={
+                "run_id": str(run_id),
+                "dataset": cpi.DATASET,
+                "backend": storage.backend,
+                "stage": "landing",
+                "duration_s": (
+                    landing.storage_elapsed_s
+                    if landing is not None
+                    else time.perf_counter() - started
+                ),
+                "object_count": landing.object_count if landing is not None else 0,
+                "bytes_written": landing.bytes_written if landing is not None else 0,
+                "error_class": e.error_class,
+            },
+        )
+        raise
+    assert landing is not None
     log.info(
-        "range_resolved", extra={"requested_start": start, "requested_end": end, "years": years}
-    )
-
-    for i, plan in enumerate(cpi.plan_queries(table, years), start=1):
-        landing.write(f"part-{i:04d}.request.json", "request", plan.body)
-        land(f"part-{i:04d}.json", "data", source.post(TABLE_PATH, plan.body))
-
-    landing.write_manifest(
-        run_id=run_id,
-        source=SOURCE,
-        dataset=cpi.DATASET,
-        source_table_id=cpi.SOURCE_TABLE_ID,
-        contract_version=cpi.CONTRACT_VERSION,
-        requested_start=start,
-        requested_end=end,
-        resolved_years=[int(y) for y in years],
-        requests_made=source.requests_made,
-        created_at=datetime.now(UTC).isoformat(),
+        "raw_storage_completed",
+        extra={
+            "run_id": str(run_id),
+            "dataset": cpi.DATASET,
+            "backend": storage.backend,
+            "stage": "landing",
+            "duration_s": landing.storage_elapsed_s,
+            "object_count": landing.object_count,
+            "bytes_written": landing.bytes_written,
+        },
     )
     log.info("manifest_written", extra={"files": len(landing.files)})
 
@@ -246,7 +281,7 @@ def replay(
             counts = load_landed_run(selected_storage, run_uri, run_id, dataset, database_url)
         except Exception as e:
             try:
-                load.fail_run(database_url, run_id, _error_class(e), f"{type(e).__name__}: {e}")
+                load.fail_run(database_url, run_id, error_class_for(e), f"{type(e).__name__}: {e}")
             except Exception:
                 log.exception("run_failure_not_recorded")
             raise

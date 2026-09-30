@@ -82,6 +82,9 @@ A `200` with an HTML error page is a validation failure, not a success.
   before parsing or loading. Incomplete landings fail as `landing_incomplete`, bad manifest
   structure as `invalid_manifest`, changed bytes as `landing_integrity_error`, and remote storage
   failures as `storage_unavailable`. Partial objects remain for diagnosis and are never loaded.
+- The `raw_storage_completed` / `raw_storage_failed` events summarize verified landing work by
+  backend, stage, duration, and known object/byte counts. They are operational logs only; the
+  manifest, immutable payloads, and committed `raw.source_payload` metadata remain authoritative.
 - Raw payload rows, quarantines, observation versions, and success metadata commit in one
   transaction. A load error rolls them all back; the separate failure update records the run as
   failed when PostgreSQL is available.
