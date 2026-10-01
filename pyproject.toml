@@ -9,6 +9,7 @@ dependencies = [
     "httpx>=0.28",             # PSA OpenSTAT HTTP client (explicit timeouts, MockTransport for tests)
     "psycopg[binary]>=3.2",    # PostgreSQL driver: transactions, COPY, advisory locks
     "pydantic-settings>=2.6",  # settings from env vars at the config boundary
+    "pypdf>=6.0,<7",           # text/position extraction for official DOE NCR PDFs
 ]
 
 [tool.uv]

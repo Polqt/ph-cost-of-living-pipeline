@@ -1,31 +1,59 @@
 # Source: Department of Energy (DOE)
 
-**Milestone:** M4 (later source) · **Datasets of interest:** gasoline, diesel, kerosene pump prices.
-Template and tags: [README](README.md).
+**Milestone:** M4 · **Dataset:** NCR retail pump price reports · **Investigation slice:** M4A
 
-> Later source. Do not design implementation around it yet. This file only records what must be
-> learned before M4 is scoped.
+This document records only the behavior observed in the two official NCR PDF fixtures below.
+It does not establish a production ingestion contract for other report vintages or DOE regions.
+DOE lists the report family on its [NCR pump prices archive](https://doe.gov.ph/data-and-prices/liquid-fuels/retail-pump-prices/ncr-pump-prices).
 
 ## VERIFIED
 
-_None yet._
+| Finding | Evidence |
+|---|---|
+| DOE publishes NCR retail fuel-price tables as PDFs. | Official 2020 and 2026 reports in [`tests/fixtures/doe/README.md`](../../../tests/fixtures/doe/README.md). |
+| The 2020 report is an “as of” report dated 2020-12-03; it separately states monitoring dates 2020-12-01 to 2020-12-02 and effectivity 2020-12-01. | 2020 fixture. |
+| The 2026 report covers the week 2026-07-28 through 2026-08-03 and states monitoring dates 2026-07-28 through 2026-07-31. | 2026 fixture. |
+| Both reports include NCR locality/product rows and a `COMMON PRICE` column. | 2020 and 2026 fixtures. |
+| Observed products are RON 100, RON 97, RON 95, RON 91, DIESEL, DIESEL PLUS, and KEROSENE. | 2020 and 2026 fixtures. |
+| The 2020 fixture uses the `Cities` section heading and locality labels including `Manila`; the 2026 report uses `AREA` and labels including `Manila City` and the source abbreviation `Taguig Cty`. | 2020 and 2026 fixtures. |
+| `#N/A` appears in `COMMON PRICE`. The 2026 fixture also has visibly blank `COMMON PRICE` cells. | Both fixtures; blank examples are Navotas City RON 100 and RON 97 in the 2026 fixture. |
+| The sampled PDFs are text based and can be read deterministically with positional PDF text extraction. | Fixture backed parser tests in `tests/unit/test_doe_ncr_parser.py`. |
 
-## ASSUMED
+## DOCUMENTED
 
-| Claim | Why believed | Risk if wrong |
-|---|---|---|
-| DOE publishes retail pump price monitoring, possibly weekly. | Memory; not checked. | Grain and schedule wrong. |
-| Publications may be documents (e.g. PDF) rather than structured data. | Memory; not checked. | Needs document extraction, a much harder and more fragile pipeline. |
-| Prices may be reported as ranges (min/max) or by area/brand, with better coverage for Metro Manila than elsewhere. | Memory; not checked. | Measure definition and geography dimension. |
+The DOE website labels this report family as NCR retail pump-price monitoring. The report itself
+does not label the `COMMON PRICE` calculation method or print a unit beside the table in either
+sampled fixture.
 
-## UNKNOWN
+## INFERRED
 
-Everything in the [template](README.md#template): access, format, grain, geography, history, revisions, terms.
+- A row's observed business grain in these samples is report period × locality label × product/grade.
+- A blank cell or `#N/A` in `COMMON PRICE` represents an unavailable value in these reports. The
+  parser preserves both as `value_status=not_available` and `value=NULL`. Empty cells are accepted
+  only for the two verified 2026 Navotas rows; unapproved blanks fail closed.
+- `COMMON PRICE` must remain the source's measure name. It must not be called an average or assigned
+  a derived calculation without authoritative DOE documentation.
 
-## NEEDS INVESTIGATION (before M4 scoping)
+## UNKNOWN / BLOCKING
 
-1. **Feasibility.** Is there any structured or reliably parseable publication? If it is PDF-only with a varying layout, write an ADR on whether M4 is worth it or needs an alternative source.
-2. **Grain and measures.** Per product × area × brand × week? Min/max/common price?
-3. **Geography.** Does it align with PSA geography codes?
-4. **History depth.**
-5. **Terms of use.**
+- **Unit and numeric price semantics:** UNKNOWN. Neither sampled official PDF states the table unit.
+  **Do not load numeric observations into PostgreSQL or expose them as currency-per-liter values
+  until DOE evidence confirms the unit and the meaning of `COMMON PRICE`.** M4B must resolve this
+  before implementing a numeric loader.
+- Whether blank `COMMON PRICE` cells always mean unavailable across other report vintages.
+- Whether old reports can revise, be withdrawn, or be replaced after publication.
+- History depth, publication cadence, and completeness outside the two samples.
+- Stable area identifiers, geography scope outside the sampled NCR localities, and long-term label
+  stability.
+- Official terms for automated retrieval, request limits, and source schema/layout guarantees.
+
+## Supported parser slice
+
+`src/phcol/doe/ncr_pdf.py` parses only the sampled NCR report forms. It validates dates, the expected
+product order, locality labels, and `COMMON PRICE` values. It treats `#N/A` and the two verified
+blank 2026 Navotas cells as unavailable, parses numeric tokens as `Decimal`, rejects duplicate
+locality/product keys and unapproved blank cells, and fails on structural drift. It does not fetch
+reports, persist records, or qualify numeric values for loading.
+
+Any new PDF vintage must be captured as an unmodified fixture and pass an explicit contract review
+before it is considered supported. Do not add OCR or browser automation to work around layout drift.
