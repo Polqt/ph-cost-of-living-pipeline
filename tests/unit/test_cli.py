@@ -1,12 +1,14 @@
 import json
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
 
 from phcol.cli import main
 from phcol.core.errors import InvalidRequest
+from phcol.core.settings import Settings
+from phcol.pipeline.doe import DATASET as DOE_DATASET
 
 
 def test_missing_database_setting_exits_2_naming_the_variable(
@@ -81,3 +83,48 @@ def test_start_before_scope_maps_to_exit_2(
     monkeypatch.setattr("phcol.cli.ingest", too_early)
     assert main(["ingest", "--dataset", "psa_cpi_2018_newgeo", "--start", "2025-12"]) == 2
     assert "backcast tables" in capsys.readouterr().err
+
+
+def test_doe_ingest_cli_routes_the_selected_month_to_doe_application(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(database_url="postgresql://test:test@127.0.0.1/test", landing_root=tmp_path)
+    storage = object()
+    client = object()
+    captured: dict[str, object] = {}
+
+    def ingest_doe(**kwargs: object) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr("phcol.cli.load_settings", lambda: settings)
+    monkeypatch.setattr("phcol.cli.storage_from_settings", lambda _settings: storage)
+    monkeypatch.setattr("phcol.cli.doe_http.new_http_client", lambda: nullcontext(client))
+    monkeypatch.setattr("phcol.cli.doe_pipeline.ingest", ingest_doe)
+
+    assert main(["ingest", "--dataset", DOE_DATASET, "--month", "2026-08"]) == 0
+    assert captured["month"] == "2026-08"
+    assert captured["storage"] is storage
+
+
+def test_doe_replay_cli_routes_without_creating_an_http_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(database_url="postgresql://test:test@127.0.0.1/test", landing_root=tmp_path)
+    storage = object()
+    captured: dict[str, object] = {}
+
+    def replay_doe(location: object, **kwargs: object) -> None:
+        captured["location"] = location
+        captured.update(kwargs)
+
+    monkeypatch.setattr("phcol.cli.load_settings", lambda: settings)
+    monkeypatch.setattr("phcol.cli.storage_for_uri", lambda _location, _settings: storage)
+    monkeypatch.setattr("phcol.cli.doe_pipeline.replay", replay_doe)
+    monkeypatch.setattr(
+        "phcol.cli.doe_http.new_http_client", lambda: pytest.fail("DOE replay opened HTTP")
+    )
+
+    location = "file:///tmp/doe-run"
+    assert main(["replay", "--dataset", DOE_DATASET, "--run-uri", location]) == 0
+    assert captured["location"] == location
+    assert captured["storage"] is storage

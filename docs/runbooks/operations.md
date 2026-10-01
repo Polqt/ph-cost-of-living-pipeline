@@ -190,3 +190,39 @@ Do not repeat ingestion solely to rebuild marts.
 
 No runbook step automatically marks a stale run failed, deletes raw objects, or replays a partial
 landing.
+
+## DOE NCR raw capture
+
+Capture a month with the live official DOE archive (local operator action):
+
+```powershell
+uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --month 2026-08
+```
+
+Inspect the application run and raw payload references in HeidiSQL:
+
+```sql
+SELECT run_id, status, mode, requested_start, requested_end, requests_made,
+       landing_uri, error_class, error_message
+FROM raw.ingestion_run
+WHERE dataset = 'doe_ncr_retail_pump_prices'
+ORDER BY started_at DESC
+LIMIT 20;
+
+SELECT r.run_id, r.landing_uri, p.file_name, p.kind, p.uri, p.sha256, p.size_bytes
+FROM raw.ingestion_run AS r
+JOIN raw.source_payload AS p USING (run_id)
+WHERE r.dataset = 'doe_ncr_retail_pump_prices'
+ORDER BY r.started_at DESC, p.file_name
+LIMIT 100;
+```
+
+Replay the `landing_uri` from a succeeded capture without calling DOE:
+
+```powershell
+uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-uri "<landing_uri>"
+```
+
+This path records immutable archive/PDF evidence and run metadata only. It creates no DOE
+observation table or numeric values while the unit and `COMMON PRICE` definition remain unresolved.
+CI uses mocked HTTP responses and does not contact DOE.

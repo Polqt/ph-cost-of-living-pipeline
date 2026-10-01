@@ -14,6 +14,7 @@ import psycopg
 from phcol.core.errors import InvalidRequest, LandingError, PipelineError
 from phcol.core.logs import log_context
 from phcol.db import load
+from phcol.db.payloads import PayloadRow
 from phcol.pipeline.landing import RunLanding, read_landed
 from phcol.pipeline.storage import FilesystemRawStorage, RawStorage
 from phcol.psa import cpi
@@ -178,11 +179,11 @@ def _extract(
 
 
 def read_landed_logged(
-    storage: RawStorage, run_uri: str, run_id: UUID
+    storage: RawStorage, run_uri: str, run_id: UUID, *, dataset: str = cpi.DATASET
 ) -> tuple[dict[str, Any], dict[str, bytes]]:
     fields: dict[str, Any] = {
         "run_id": str(run_id),
-        "dataset": cpi.DATASET,
+        "dataset": dataset,
         "backend": storage.backend,
         "stage": "read",
     }
@@ -265,7 +266,7 @@ def load_landed_run(
     log.info("validation_summary", extra={"cells": len(observations)})
 
     payloads = [
-        load.PayloadRow(
+        PayloadRow(
             file_name=e["name"],
             kind=e["kind"],
             uri=storage.object_uri(run_uri, e["name"]),

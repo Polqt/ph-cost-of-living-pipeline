@@ -96,3 +96,28 @@ A `200` with an HTML error page is a validation failure, not a success.
   fails as `invalid_request` and changes nothing. Replay older landings oldest-first.
 - `replay_of_run_id` records the source run ID without a local foreign key because the original
   run may belong to the database being rebuilt.
+
+### DOE NCR raw capture
+
+DOE currently uses a separate source-specific application flow. Run one month of raw capture with:
+
+```powershell
+uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --month 2026-08
+```
+
+The command creates `raw.ingestion_run(status='running')` before its first HTTP request, fetches the
+DOE NCR archive and every linked report whose stated period overlaps the month, validates each PDF
+using the supported NCR parser, and writes the source bytes plus manifest through `RawStorage`.
+Payload metadata and run success commit together only after the complete landing is verified.
+Invalid source responses, mismatched periods, or incomplete landings fail the run. There is no live
+DOE call in CI.
+
+Replay takes the recorded landing URI and makes no DOE request:
+
+```powershell
+uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-uri "file:///..."
+```
+
+DOE replay rechecks the archive-to-PDF link set, report periods, and landing SHA-256 values before
+recording a replay run. This M4A slice stores only raw report bytes and their run/payload metadata.
+It does not persist or label numeric prices; see [DOE source evidence](../data/sources/doe.md).

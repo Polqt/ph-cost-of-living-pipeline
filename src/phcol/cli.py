@@ -10,6 +10,8 @@ from phcol.core.errors import InvalidRequest
 from phcol.core.logs import configure_logging
 from phcol.core.settings import SettingsError, load_settings
 from phcol.db.migrate import migrate
+from phcol.doe import ncr_client as doe_http
+from phcol.pipeline import doe as doe_pipeline
 from phcol.pipeline.ingest import ingest, replay
 from phcol.pipeline.storage import storage_for_uri, storage_from_settings
 from phcol.psa import cpi
@@ -27,9 +29,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     ingest_cmd = commands.add_parser(
         "ingest", help="fetch, land, validate and load a dataset (scheduled runs and backfills)"
     )
-    ingest_cmd.add_argument("--dataset", required=True, choices=[cpi.DATASET])
+    ingest_cmd.add_argument("--dataset", required=True, choices=[cpi.DATASET, doe_pipeline.DATASET])
     ingest_cmd.add_argument("--start", help="YYYY-MM (widened to whole years); default: all")
     ingest_cmd.add_argument("--end", help="YYYY-MM (widened to whole years); default: all")
+    ingest_cmd.add_argument("--month", help="DOE report month, YYYY-MM (DOE NCR only)")
     replay_cmd = commands.add_parser(
         "replay", help="rebuild raw from a landing; for rebuilding, not rewinding"
     )
@@ -39,6 +42,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         dest="run_uri",
         required=True,
         help="completed file:// or s3:// landing URI (or a legacy local path)",
+    )
+    replay_cmd.add_argument(
+        "--dataset",
+        choices=[cpi.DATASET, doe_pipeline.DATASET],
+        default=cpi.DATASET,
+        help="dataset to replay (default: PSA CPI)",
     )
     args = parser.parse_args(argv)
 
@@ -53,24 +62,45 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "migrate":
             migrate(settings.database_url.get_secret_value())
         elif args.command == "ingest":
-            cpi.validate_range(args.start, args.end)
-            storage = storage_from_settings(settings)
-            with new_http_client() as http:
-                ingest(
-                    args.dataset,
-                    start=args.start,
-                    end=args.end,
-                    database_url=settings.database_url.get_secret_value(),
-                    landing_root=settings.landing_root,
-                    http=http,
-                    storage=storage,
-                )
+            if args.dataset == cpi.DATASET:
+                if args.month is not None:
+                    raise InvalidRequest("--month is only valid for DOE NCR ingestion")
+                cpi.validate_range(args.start, args.end)
+                storage = storage_from_settings(settings)
+                with new_http_client() as http:
+                    ingest(
+                        args.dataset,
+                        start=args.start,
+                        end=args.end,
+                        database_url=settings.database_url.get_secret_value(),
+                        landing_root=settings.landing_root,
+                        http=http,
+                        storage=storage,
+                    )
+            else:
+                if args.month is None or args.start is not None or args.end is not None:
+                    raise InvalidRequest("DOE NCR ingestion requires --month YYYY-MM only")
+                storage = storage_from_settings(settings)
+                with doe_http.new_http_client() as http:
+                    doe_pipeline.ingest(
+                        month=args.month,
+                        database_url=settings.database_url.get_secret_value(),
+                        storage=storage,
+                        http=doe_http.DoeNcrClient(http),
+                    )
         elif args.command == "replay":
             location = args.run_uri
             if not location.startswith(("file://", "s3://")):
                 location = Path(location).resolve().as_uri()
             storage = storage_for_uri(location, settings)
-            replay(location, database_url=settings.database_url.get_secret_value(), storage=storage)
+            if args.dataset == doe_pipeline.DATASET:
+                doe_pipeline.replay(
+                    location, database_url=settings.database_url.get_secret_value(), storage=storage
+                )
+            else:
+                replay(
+                    location, database_url=settings.database_url.get_secret_value(), storage=storage
+                )
     except InvalidRequest as e:
         print(f"phcol: {e}", file=sys.stderr)
         return EXIT_USAGE

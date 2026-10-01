@@ -8,12 +8,15 @@ Status labels used across the docs:
 
 The PSA CPI vertical slice runs from OpenSTAT through an immutable filesystem or configured S3-compatible
 landing, contract validation and versioned PostgreSQL `raw` tables, then through dbt into analytics
-marts. Replay accepts a filesystem path or a `file://` / `s3://` URI. Optional local Airflow
-orchestrates PSA CPI ingestion followed by dbt. Its independent CI job runs the full DAG with mocked
-PSA responses, filesystem landing, and real PostgreSQL. The licensed AIStor integration remains a
-separate optional CI job. Run health, storage outcomes, quarantine evidence, and dbt freshness are
-visible through structured application/Airflow logs, read-only PostgreSQL queries, and dbt output;
-there is no external monitoring or alerting service. See the [pipeline overview](../pipelines/overview.md),
+marts. DOE NCR currently has an operator-triggered raw-capture path that preserves official archive
+and PDF bytes and supports offline replay; DOE numeric values are not loaded while their unit and
+`COMMON PRICE` semantics remain unverified. Replay accepts a filesystem path or a `file://` / `s3://`
+URI. Optional local Airflow orchestrates PSA CPI ingestion followed by dbt. Its independent CI job
+runs the full DAG with mocked PSA responses, filesystem landing, and real PostgreSQL. The licensed
+AIStor integration remains a separate optional CI job. Run health, storage outcomes, quarantine
+evidence, and dbt freshness are visible through structured application/Airflow logs, read-only
+PostgreSQL queries, and dbt output; there is no external monitoring or alerting service. See the
+[pipeline overview](../pipelines/overview.md),
 [orchestration design](../pipelines/orchestration.md), and
 [operations runbook](../runbooks/operations.md).
 

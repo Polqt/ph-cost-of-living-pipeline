@@ -1,6 +1,5 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -9,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from phcol.core.errors import InvalidRequest, PipelineError, QuarantineThresholdExceeded
 from phcol.db.connection import connect
+from phcol.db.payloads import PayloadRow
 from phcol.psa.cpi import SOURCE_TABLE_ID, Cell, Observation
 
 KEY = ("source_table_id", "geography_name", "commodity_code", "ref_year", "ref_period")
@@ -25,17 +25,6 @@ SNAPSHOT_COLUMNS = (
     "commodity_name",
 )
 QUARANTINE_LIMIT = 0.01
-
-
-@dataclass(frozen=True)
-class PayloadRow:
-    file_name: str
-    kind: str
-    uri: str
-    sha256: str
-    size_bytes: int
-    http_status: int | None
-    fetched_at: datetime | None
 
 
 @dataclass(frozen=True)

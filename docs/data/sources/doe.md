@@ -14,6 +14,7 @@ DOE lists the report family on its [NCR pump prices archive](https://doe.gov.ph/
 | The 2020 report is an “as of” report dated 2020-12-03; it separately states monitoring dates 2020-12-01 to 2020-12-02 and effectivity 2020-12-01. | 2020 fixture. |
 | The 2026 report covers the week 2026-07-28 through 2026-08-03 and states monitoring dates 2026-07-28 through 2026-07-31. | 2026 fixture. |
 | Both reports include NCR locality/product rows and a `COMMON PRICE` column. | 2020 and 2026 fixtures. |
+| The NCR archive links dated reports hosted on `prod-cms.doe.gov.ph` and, for recent reports, the exact hostname `d24qbtp4vooyzi.cloudfront.net`; its date labels include reports spanning month boundaries. | Byte-exact official listing captured 2026-10-01 in [`tests/fixtures/doe/ncr-archive-2026-10-01.html`](../../../tests/fixtures/doe/ncr-archive-2026-10-01.html). |
 | Observed products are RON 100, RON 97, RON 95, RON 91, DIESEL, DIESEL PLUS, and KEROSENE. | 2020 and 2026 fixtures. |
 | The 2020 fixture uses the `Cities` section heading and locality labels including `Manila`; the 2026 report uses `AREA` and labels including `Manila City` and the source abbreviation `Taguig Cty`. | 2020 and 2026 fixtures. |
 | `#N/A` appears in `COMMON PRICE`. The 2026 fixture also has visibly blank `COMMON PRICE` cells. | Both fixtures; blank examples are Navotas City RON 100 and RON 97 in the 2026 fixture. |
@@ -57,3 +58,17 @@ reports, persist records, or qualify numeric values for loading.
 
 Any new PDF vintage must be captured as an unmodified fixture and pass an explicit contract review
 before it is considered supported. Do not add OCR or browser automation to work around layout drift.
+
+## Implemented M4A raw capture boundary
+
+The operator-triggered `doe_ncr_retail_pump_prices` path captures one requested month from the
+official NCR archive. It retains the exact archive response and selected report PDFs in the existing
+manifest-last raw landing, validates the archive-selected periods against the parsed PDF periods,
+and records run and source-payload metadata in PostgreSQL. Requests use HTTPS only and accept
+`doe.gov.ph` subdomains plus the one CloudFront hostname observed on the DOE archive page. Redirects
+are revalidated before they are followed. HTTP behavior is tested with `httpx.MockTransport`.
+
+This is a raw-capture milestone only. Replay revalidates the manifest, archive links, PDFs, hashes,
+and report periods without contacting DOE. PostgreSQL contains the capture run and payload locators;
+it does not contain DOE numeric observations. Keep the numeric loader and any currency interpretation
+out until the unit and `COMMON PRICE` semantics are confirmed by authoritative DOE evidence.
