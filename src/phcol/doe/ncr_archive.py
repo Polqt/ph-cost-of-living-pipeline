@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
+from hashlib import sha256
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
@@ -49,12 +50,24 @@ class NcrReportLink:
     def host(self) -> str:
         return urlsplit(self.url).hostname or ""
 
+    @property
+    def object_name(self) -> str:
+        """Stable payload name derived from archive URL, not report content or business grain."""
+        # 64 bits keeps paths portable on Windows while remaining collision-safe for this archive.
+        link_id = sha256(self.url.encode("utf-8")).hexdigest()[:16]
+        return f"report-{link_id}.pdf"
+
 
 def reports_for_month(payload: bytes, month: str) -> tuple[NcrReportLink, ...]:
     """Return DOE archive links whose reported interval overlaps YYYY-MM."""
-    month_start = validate_month(month)
-    year, month_number = month_start.year, month_start.month
-    month_end = date(year, month_number, monthrange(year, month_number)[1])
+    return reports_for_range(payload, month, month)
+
+
+def reports_for_range(
+    payload: bytes, start_month: str, end_month: str
+) -> tuple[NcrReportLink, ...]:
+    """Return DOE archive links overlapping inclusive whole-month bounds."""
+    range_start, range_end = validate_month_range(start_month, end_month)
     try:
         html = payload.decode("utf-8-sig")
     except UnicodeDecodeError as error:
@@ -68,7 +81,7 @@ def reports_for_month(payload: bytes, month: str) -> tuple[NcrReportLink, ...]:
         for href, label in links:
             url = urljoin(ARCHIVE_URL, href)
             start, end = _period(label, row_year)
-            if start <= month_end and end >= month_start:
+            if start <= range_end and end >= range_start:
                 if not _looks_like_report(href):
                     raise ContractViolation(
                         "unrecognized_report_link",
@@ -77,12 +90,51 @@ def reports_for_month(payload: bytes, month: str) -> tuple[NcrReportLink, ...]:
                 _validate_report_url(url)
                 reports.append(NcrReportLink(label, url, start, end))
     if not reports:
-        raise ContractViolation("no_reports", f"DOE NCR archive has no report overlapping {month}")
+        raise ContractViolation(
+            "no_reports",
+            f"DOE NCR archive has no report overlapping {start_month} through {end_month}",
+        )
     if len({report.url for report in reports}) != len(reports):
         raise ContractViolation(
-            "duplicate_report_link", f"DOE NCR archive repeats a report link for {month}"
+            "duplicate_report_link",
+            f"DOE NCR archive repeats a report link for {start_month} through {end_month}",
         )
     return tuple(sorted(reports, key=lambda report: (report.period_start, report.url)))
+
+
+def validate_month_range(start_month: str, end_month: str) -> tuple[date, date]:
+    """Validate inclusive YYYY-MM bounds and return their first/last calendar dates."""
+    start = validate_month(start_month)
+    end = validate_month(end_month)
+    if start > end:
+        raise InvalidRequest("start must be on or before end")
+    month_end = date(end.year, end.month, monthrange(end.year, end.month)[1])
+    return start, month_end
+
+
+def uncovered_periods(
+    start_month: str, end_month: str, reports: tuple[NcrReportLink, ...]
+) -> tuple[tuple[date, date], ...]:
+    """Return calendar-day ranges not covered by any archived report interval."""
+    start, end = validate_month_range(start_month, end_month)
+    intervals = sorted(
+        (
+            max(start, report.period_start),
+            min(end, report.period_end),
+        )
+        for report in reports
+        if report.period_start <= end and report.period_end >= start
+    )
+    gaps: list[tuple[date, date]] = []
+    cursor = start
+    for interval_start, interval_end in intervals:
+        if interval_start > cursor:
+            gaps.append((cursor, interval_start - timedelta(days=1)))
+        if interval_end >= cursor:
+            cursor = interval_end + timedelta(days=1)
+    if cursor <= end:
+        gaps.append((cursor, end))
+    return tuple(gaps)
 
 
 def validate_month(month: str) -> date:

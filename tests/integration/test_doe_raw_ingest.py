@@ -14,7 +14,7 @@ from phcol.db import doe_capture, load
 from phcol.db.payloads import PayloadRow
 from phcol.doe.ncr_archive import ARCHIVE_URL
 from phcol.doe.ncr_client import DoeNcrClient
-from phcol.pipeline.doe import DATASET, ingest, replay
+from phcol.pipeline.doe import DATASET, ingest, ingest_range, replay
 from phcol.pipeline.landing import read_landed
 from phcol.pipeline.storage import FilesystemRawStorage
 
@@ -61,7 +61,8 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
     assert first.reports_landed == 1
     manifest, landed = read_landed(storage, first.landing_uri)
     assert landed["archive.html"] == ARCHIVE
-    assert landed["report-0001.pdf"] == pdf
+    report_name = manifest["reports"][0]["name"]
+    assert landed[report_name] == pdf
     assert manifest["reports"][0]["url"] == REPORT_URL
     assert manifest["reports"][0]["period_start"] == "2026-07-28"
     assert requests == [ARCHIVE_URL, REPORT_URL]
@@ -80,7 +81,8 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
         payloads = conn.execute(
             "SELECT p.file_name, p.kind FROM raw.source_payload AS p"
             " JOIN raw.ingestion_run AS r USING (run_id)"
-            " WHERE r.dataset = %s ORDER BY r.started_at, p.file_name",
+            " WHERE r.dataset = %s"
+            " ORDER BY CASE r.mode WHEN 'ingest' THEN 0 ELSE 1 END, p.file_name",
             (DATASET,),
         ).fetchall()
         doe_tables = conn.execute(
@@ -91,7 +93,7 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
         (first.run_id, "ingest", "succeeded", None),
         (replayed.run_id, "replay", "succeeded", first.run_id),
     ]
-    assert payloads == [("archive.html", "listing"), ("report-0001.pdf", "data")] * 2
+    assert payloads == [("archive.html", "listing"), (report_name, "data")] * 2
     assert doe_tables == (None,)
     storage_events = [
         record
@@ -134,6 +136,117 @@ def test_failed_pdf_validation_keeps_failed_run_without_payload_rows(
     assert not (archive_object.parent / "manifest.json").exists()
 
 
+def test_archive_with_no_selected_report_fails_without_a_success_manifest(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    historical_only = (
+        f"<html><table><tr><td><strong>2025</strong></td><td>December"
+        f"<a href='{REPORT_URL}'>December 2 to 8</a></td></tr></table></html>"
+    ).encode()
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, content=historical_only)
+
+    storage = FilesystemRawStorage(tmp_path)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        client = DoeNcrClient(http, sleep=lambda _seconds: None)
+        with pytest.raises(ContractViolation, match="no report overlapping"):
+            ingest(month=MONTH, database_url=migrated_db, storage=storage, http=client)
+
+    with psycopg.connect(migrated_db) as conn:
+        run = conn.execute(
+            "SELECT status, requested_start, requested_end FROM raw.ingestion_run"
+            " WHERE dataset = %s",
+            (DATASET,),
+        ).fetchone()
+    assert run == ("failed", MONTH, MONTH)
+    assert not tuple(tmp_path.rglob("manifest.json"))
+
+
+def test_overlapping_range_backfills_keep_stable_payload_identity_and_record_hash_changes(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    pdf = (FIXTURES / "ncr-2026-07-28.pdf").read_bytes()
+    responses = [pdf, pdf, pdf + b"\n% changed report bytes\n"]
+    report_names: list[str] = []
+    archive_requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == ARCHIVE_URL:
+            archive_requests.append(str(request.url))
+            return httpx.Response(200, headers={"Content-Type": "text/html"}, content=ARCHIVE)
+        report_names.append(request.url.path.rsplit("/", maxsplit=1)[-1])
+        return httpx.Response(
+            200,
+            headers={
+                "Content-Type": "application/pdf",
+                "ETag": '"report-v1"',
+                "Last-Modified": "Tue, 28 Jul 2026 00:00:00 GMT",
+            },
+            content=responses.pop(0),
+        )
+
+    storage = FilesystemRawStorage(tmp_path)
+
+    def capture(month: str | None = None):
+        with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+            client = DoeNcrClient(http, sleep=lambda _seconds: None)
+            if month is not None:
+                return ingest(
+                    month=month,
+                    database_url=migrated_db,
+                    storage=storage,
+                    http=client,
+                )
+            return ingest_range(
+                start_month="2026-07",
+                end_month="2026-09",
+                database_url=migrated_db,
+                storage=storage,
+                http=client,
+            )
+
+    first = capture("2026-08")
+    second = capture()
+    third = capture()
+
+    first_manifest, first_files = read_landed(storage, first.landing_uri)
+    second_manifest, second_files = read_landed(storage, second.landing_uri)
+    third_manifest, third_files = read_landed(storage, third.landing_uri)
+    first_name = first_manifest["reports"][0]["name"]
+    assert first_name == second_manifest["reports"][0]["name"]
+    assert first_name == third_manifest["reports"][0]["name"]
+    assert first_files[first_name] == second_files[first_name]
+    assert third_files[first_name] != second_files[first_name]
+    assert second_manifest["requested_start"] == "2026-07"
+    assert second_manifest["requested_end"] == "2026-09"
+    assert second_manifest["uncovered_periods"] == [
+        {"start": "2026-07-01", "end": "2026-07-27"},
+        {"start": "2026-08-04", "end": "2026-09-30"},
+    ]
+    assert second_manifest["capture_metrics"]["report_bytes"] == len(pdf)
+    assert second_manifest["capture_metrics"]["request_duration_s"] >= 0
+    assert second_manifest["capture_metrics"]["reports_with_etag"] == 1
+    assert second_manifest["capture_metrics"]["reports_with_last_modified"] == 1
+    assert len(archive_requests) == 3
+    assert len(report_names) == 3
+    assert len(set(report_names)) == 1
+
+    with psycopg.connect(migrated_db) as conn:
+        versions = [
+            conn.execute(
+                "SELECT file_name, sha256 FROM raw.source_payload"
+                " WHERE run_id = %s AND kind = 'data'",
+                (result.run_id,),
+            ).fetchone()
+            for result in (first, second, third)
+        ]
+
+    assert [filename for filename, _sha in versions] == [first_name] * 3
+    assert versions[0][1] == versions[1][1]
+    assert versions[2][1] != versions[1][1]
+
+
 def test_payload_metadata_and_success_state_roll_back_together_on_database_error(
     migrated_db: str,
 ) -> None:
@@ -154,7 +267,9 @@ def test_payload_metadata_and_success_state_roll_back_together_on_database_error
             migrated_db,
             run_id=run_id,
             dataset=DATASET,
-            month=MONTH,
+            start_month=MONTH,
+            end_month=MONTH,
+            resolved_years=[2026],
             landing_uri="file:///raw/run",
             payloads=[payload],
             requests_made=-1,

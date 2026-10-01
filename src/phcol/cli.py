@@ -30,8 +30,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "ingest", help="fetch, land, validate and load a dataset (scheduled runs and backfills)"
     )
     ingest_cmd.add_argument("--dataset", required=True, choices=[cpi.DATASET, doe_pipeline.DATASET])
-    ingest_cmd.add_argument("--start", help="YYYY-MM (widened to whole years); default: all")
-    ingest_cmd.add_argument("--end", help="YYYY-MM (widened to whole years); default: all")
+    ingest_cmd.add_argument(
+        "--start", help="start month, YYYY-MM (PSA widens to whole years; DOE uses it inclusively)"
+    )
+    ingest_cmd.add_argument(
+        "--end", help="end month, YYYY-MM (PSA widens to whole years; DOE uses it inclusively)"
+    )
     ingest_cmd.add_argument("--month", help="DOE report month, YYYY-MM (DOE NCR only)")
     replay_cmd = commands.add_parser(
         "replay", help="rebuild raw from a landing; for rebuilding, not rewinding"
@@ -78,16 +82,32 @@ def main(argv: Sequence[str] | None = None) -> int:
                         storage=storage,
                     )
             else:
-                if args.month is None or args.start is not None or args.end is not None:
-                    raise InvalidRequest("DOE NCR ingestion requires --month YYYY-MM only")
+                if args.month is not None:
+                    if args.start is not None or args.end is not None:
+                        raise InvalidRequest("DOE NCR ingestion accepts --month or --start/--end")
+                    doe_start = doe_end = args.month
+                elif args.start is not None and args.end is not None:
+                    doe_start, doe_end = args.start, args.end
+                else:
+                    raise InvalidRequest("DOE NCR ingestion requires --month or both --start/--end")
                 storage = storage_from_settings(settings)
                 with doe_http.new_http_client() as http:
-                    doe_pipeline.ingest(
-                        month=args.month,
-                        database_url=settings.database_url.get_secret_value(),
-                        storage=storage,
-                        http=doe_http.DoeNcrClient(http),
-                    )
+                    doe_http_client = doe_http.DoeNcrClient(http)
+                    if args.month is not None:
+                        doe_pipeline.ingest(
+                            month=doe_start,
+                            database_url=settings.database_url.get_secret_value(),
+                            storage=storage,
+                            http=doe_http_client,
+                        )
+                    else:
+                        doe_pipeline.ingest_range(
+                            start_month=doe_start,
+                            end_month=doe_end,
+                            database_url=settings.database_url.get_secret_value(),
+                            storage=storage,
+                            http=doe_http_client,
+                        )
         elif args.command == "replay":
             location = args.run_uri
             if not location.startswith(("file://", "s3://")):

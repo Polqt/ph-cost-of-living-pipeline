@@ -199,6 +199,13 @@ Capture a month with the live official DOE archive (local operator action):
 uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --month 2026-08
 ```
 
+For a bounded backfill, use inclusive whole-month bounds. DOE selects actual report links whose
+stated intervals overlap the range and records uncovered calendar intervals in each manifest:
+
+```powershell
+uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --start 2026-07 --end 2026-09
+```
+
 Inspect the application run and raw payload references in HeidiSQL:
 
 ```sql
@@ -223,6 +230,39 @@ Replay the `landing_uri` from a succeeded capture without calling DOE:
 uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-uri "<landing_uri>"
 ```
 
+Compare successful ingest payloads for report PDFs whose bytes changed at the same archive link.
+This detects document-byte changes only; it does not identify changed numeric observations. Replay
+runs are excluded from the comparison:
+
+```sql
+WITH report_hashes AS (
+    SELECT r.run_id,
+           r.started_at,
+           p.file_name,
+           p.sha256,
+           lag(r.run_id) OVER link_history AS previous_run_id,
+           lag(p.sha256) OVER link_history AS previous_sha256
+    FROM raw.ingestion_run AS r
+    JOIN raw.source_payload AS p USING (run_id)
+    WHERE r.dataset = 'doe_ncr_retail_pump_prices'
+      AND r.mode = 'ingest'
+      AND r.status = 'succeeded'
+      AND p.kind = 'data'
+      AND p.file_name ~ '^report-[0-9a-f]{16}\.pdf$'
+    WINDOW link_history AS (
+        PARTITION BY p.file_name
+        ORDER BY r.started_at, r.run_id
+    )
+)
+SELECT run_id, started_at, file_name, previous_run_id, previous_sha256, sha256
+FROM report_hashes
+WHERE previous_sha256 IS NOT NULL
+  AND sha256 <> previous_sha256
+ORDER BY started_at, file_name;
+```
+
 This path records immutable archive/PDF evidence and run metadata only. It creates no DOE
 observation table or numeric values while the unit and `COMMON PRICE` definition remain unresolved.
-CI uses mocked HTTP responses and does not contact DOE.
+Capture summaries report PDF count/bytes, sequential request duration, and available ETag/
+Last-Modified headers. They are per-run observations; do not infer a routine reconciliation schedule
+or a latest-report-only watermark yet. CI uses mocked HTTP responses and does not contact DOE.

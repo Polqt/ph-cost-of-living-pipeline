@@ -99,18 +99,31 @@ A `200` with an HTML error page is a validation failure, not a success.
 
 ### DOE NCR raw capture
 
-DOE currently uses a separate source-specific application flow. Run one month of raw capture with:
+DOE currently uses a source-specific raw capture flow. Run one month with `--month`, or request an
+inclusive bounded month range with `--start` and `--end`:
 
 ```powershell
 uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --month 2026-08
+uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --start 2026-07 --end 2026-09
 ```
 
 The command creates `raw.ingestion_run(status='running')` before its first HTTP request, fetches the
-DOE NCR archive and every linked report whose stated period overlaps the month, validates each PDF
-using the supported NCR parser, and writes the source bytes plus manifest through `RawStorage`.
-Payload metadata and run success commit together only after the complete landing is verified.
-Invalid source responses, mismatched periods, or incomplete landings fail the run. There is no live
-DOE call in CI.
+DOE NCR archive, and lands each linked report whose stated period overlaps the requested calendar
+months. Bounds are inclusive whole months. Reports are not inferred from a weekly cadence: the
+manifest lists only actual archive links and records calendar intervals not covered by those report
+periods. A range with no matching reports fails instead of becoming a silent successful empty run.
+
+Each PDF filename is derived from a SHA-256 prefix of its archive URL, so overlapping backfills can
+compare `raw.source_payload.file_name` and payload hashes for the same link. The payload SHA-256
+remains document-byte identity; it is not a business observation key. Manifests retain the full
+link-to-file mapping. Capture summaries record report count, PDF bytes, total sequential request
+duration, and the number of reports carrying ETag and Last-Modified headers. These measurements
+describe that capture only; one run does not establish a stable revision cadence or justify a
+latest-report watermark. Do not use HTTP validators as business identity.
+
+Each PDF is validated using the supported NCR parser, but parsed prices are not persisted. Payload
+metadata and run success commit together only after the complete landing is verified. Invalid source
+responses, mismatched periods, or incomplete landings fail the run. There is no live DOE call in CI.
 
 Replay takes the recorded landing URI and makes no DOE request:
 
@@ -119,5 +132,6 @@ uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-u
 ```
 
 DOE replay rechecks the archive-to-PDF link set, report periods, and landing SHA-256 values before
-recording a replay run. This M4A slice stores only raw report bytes and their run/payload metadata.
-It does not persist or label numeric prices; see [DOE source evidence](../data/sources/doe.md).
+recording a replay run. Both older one-month manifests and new bounded-range manifests replay
+offline. This M4A slice stores only raw report bytes and their run/payload metadata. It does not
+persist or label numeric prices; see [DOE source evidence](../data/sources/doe.md).

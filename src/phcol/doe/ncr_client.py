@@ -73,8 +73,8 @@ class DoeNcrClient:
     def get(self, url: str, *, expected: Literal["html", "pdf"]) -> DoeFetched:
         validate_doe_url(url)
         attempt = 1
+        started = self._clock()
         while True:
-            started = self._clock()
             try:
                 response, final_url = self._request_redirects(url)
             except TRANSIENT_ERRORS as error:

@@ -105,6 +105,7 @@ def test_fetch_retries_transient_statuses_then_returns_pdf() -> None:
     assert fetched.body == b"%PDF-1.7 test"
     assert client.requests_made == 2
     assert fake_time.sleeps == [0, 1.0]
+    assert fetched.elapsed_s == 1.0
 
 
 def test_fetch_rejects_non_pdf_signature_and_permanent_http_failure() -> None:

@@ -10,16 +10,17 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from phcol.core.errors import ContractViolation, LandingError
+from phcol.core.errors import ContractViolation, InvalidRequest, LandingError
 from phcol.core.logs import log_context
 from phcol.db import doe_capture, load
 from phcol.db.payloads import PayloadRow
 from phcol.doe.ncr_archive import (
     ARCHIVE_URL,
     NcrReportLink,
-    reports_for_month,
+    reports_for_range,
+    uncovered_periods,
     validate_doe_url,
-    validate_month,
+    validate_month_range,
 )
 from phcol.doe.ncr_client import DoeFetched, DoeNcrClient
 from phcol.doe.ncr_pdf import NcrParseError, NcrReport, parse_ncr_report
@@ -49,12 +50,33 @@ def ingest(
     run_id: UUID | None = None,
 ) -> DoeRunResult:
     """Capture one month of validated official DOE NCR PDFs, without loading values."""
-    start_month = validate_month(month)
+    return ingest_range(
+        start_month=month,
+        end_month=month,
+        database_url=database_url,
+        storage=storage,
+        http=http,
+        run_id=run_id,
+    )
+
+
+def ingest_range(
+    *,
+    start_month: str,
+    end_month: str,
+    database_url: str,
+    storage: RawStorage,
+    http: DoeNcrClient,
+    run_id: UUID | None = None,
+) -> DoeRunResult:
+    """Capture all official NCR reports overlapping inclusive month bounds."""
+    range_start, range_end = validate_month_range(start_month, end_month)
+    resolved_years = list(range(range_start.year, range_end.year + 1))
 
     selected_run_id = run_id if run_id is not None else uuid4()
     started_at = datetime.now(UTC)
     with log_context(run_id=str(selected_run_id), dataset=DATASET):
-        load.start_run(database_url, selected_run_id, DATASET, month, month)
+        load.start_run(database_url, selected_run_id, DATASET, start_month, end_month)
         landing: RunLanding | None = None
         landing_verified = False
         try:
@@ -62,11 +84,11 @@ def ingest(
             landing = RunLanding.create(storage, run_uri)
             archive = http.get(ARCHIVE_URL, expected="html")
             landing.write("archive.html", "listing", archive.body, _http_metadata(archive))
-            links = reports_for_month(archive.body, month)
+            links = reports_for_range(archive.body, start_month, end_month)
             reports: list[dict[str, str]] = []
-            for index, link in enumerate(links, start=1):
+            for link in links:
                 fetched = http.get(link.url, expected="pdf")
-                name = f"report-{index:04d}.pdf"
+                name = link.object_name
                 landing.write(name, "data", fetched.body, _http_metadata(fetched))
                 report = _parse_pdf(fetched.body, link)
                 reports.append(
@@ -78,15 +100,28 @@ def ingest(
                         "period_end": report.period_end.isoformat(),
                     }
                 )
+            report_names = [row["name"] for row in reports]
+            capture_metrics = _capture_metrics(
+                [
+                    {"name": item.name, "size": item.size, "http": item.http}
+                    for item in landing.files
+                ],
+                report_names,
+            )
             landing.write_manifest(
                 run_id=selected_run_id,
                 source=SOURCE,
                 dataset=DATASET,
-                requested_start=month,
-                requested_end=month,
-                resolved_years=[start_month.year],
-                report_month=month,
+                requested_start=start_month,
+                requested_end=end_month,
+                resolved_years=resolved_years,
+                report_month=start_month if start_month == end_month else None,
+                uncovered_periods=[
+                    {"start": first.isoformat(), "end": last.isoformat()}
+                    for first, last in uncovered_periods(start_month, end_month, links)
+                ],
                 reports=reports,
+                capture_metrics=capture_metrics,
                 requests_made=http.requests_made,
                 created_at=datetime.now(UTC).isoformat(),
             )
@@ -106,11 +141,25 @@ def ingest(
             manifest, files = read_landed_logged(storage, run_uri, selected_run_id, dataset=DATASET)
             report_count = _validate_capture(manifest, files)
             payloads = _payload_rows(manifest, storage, run_uri)
+            log.info(
+                "doe_capture_summary",
+                extra={
+                    "run_id": str(selected_run_id),
+                    "dataset": DATASET,
+                    "requested_start": start_month,
+                    "requested_end": end_month,
+                    "reports_landed": report_count,
+                    "uncovered_periods": len(manifest.get("uncovered_periods", [])),
+                    **capture_metrics,
+                },
+            )
             doe_capture.complete_capture(
                 database_url,
                 run_id=selected_run_id,
                 dataset=DATASET,
-                month=month,
+                start_month=start_month,
+                end_month=end_month,
+                resolved_years=resolved_years,
                 landing_uri=run_uri,
                 payloads=payloads,
                 requests_made=http.requests_made,
@@ -154,11 +203,16 @@ def replay(
             report_count = _validate_capture(manifest, files)
             payloads = _payload_rows(manifest, selected_storage, run_uri)
             original_run_id = UUID(manifest["run_id"])
+            start_month = manifest["requested_start"]
+            end_month = manifest["requested_end"]
+            resolved_years = manifest["resolved_years"]
             doe_capture.complete_capture(
                 database_url,
                 run_id=run_id,
                 dataset=DATASET,
-                month=manifest["report_month"],
+                start_month=start_month,
+                end_month=end_month,
+                resolved_years=resolved_years,
                 landing_uri=run_uri,
                 payloads=payloads,
                 requests_made=manifest["requests_made"],
@@ -178,16 +232,20 @@ def replay(
 def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
     if manifest.get("source") != SOURCE or manifest.get("dataset") != DATASET:
         raise LandingError("landing is not a DOE NCR raw capture")
-    month = manifest.get("report_month")
-    if not isinstance(month, str):
-        raise LandingError("DOE manifest is missing report_month")
-    month_start = validate_month(month)
-    if (
-        manifest.get("requested_start") != month
-        or manifest.get("requested_end") != month
-        or manifest.get("resolved_years") != [month_start.year]
+    start_month = manifest.get("requested_start")
+    end_month = manifest.get("requested_end")
+    if not isinstance(start_month, str) or not isinstance(end_month, str):
+        raise LandingError("DOE manifest is missing requested month bounds")
+    try:
+        range_start, range_end = validate_month_range(start_month, end_month)
+    except InvalidRequest as error:
+        raise LandingError("DOE manifest has invalid requested month bounds") from error
+    resolved_years = list(range(range_start.year, range_end.year + 1))
+    if manifest.get("resolved_years") != resolved_years or (
+        "report_month" in manifest
+        and manifest.get("report_month") != (start_month if start_month == end_month else None)
     ):
-        raise LandingError("DOE manifest range metadata does not match report_month")
+        raise LandingError("DOE manifest range metadata is inconsistent")
     if "archive.html" not in files:
         raise LandingError("DOE landing is missing the archive listing")
     file_entries = {entry["name"]: entry for entry in manifest["files"]}
@@ -195,23 +253,29 @@ def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
     if file_kinds.get("archive.html") != "listing":
         raise LandingError("DOE archive listing has an invalid payload kind")
     _validate_response_metadata(file_entries["archive.html"], ARCHIVE_URL)
-    links = reports_for_month(files["archive.html"], month)
+    links = reports_for_range(files["archive.html"], start_month, end_month)
     report_rows = manifest.get("reports")
     if not isinstance(report_rows, list) or len(report_rows) != len(links):
         raise LandingError("DOE manifest report list does not match the archive")
-    if set(files) != {
-        "archive.html",
-        *(f"report-{index:04d}.pdf" for index in range(1, len(links) + 1)),
-    }:
-        raise LandingError("DOE landing has unexpected or missing payload files")
     if any(file_kinds.get(name) != "data" for name in files if name != "archive.html"):
         raise LandingError("DOE report PDF has an invalid payload kind")
+    expected_files = {"archive.html"}
+    report_names: list[str] = []
     for index, (link, row) in enumerate(zip(links, report_rows, strict=True), start=1):
         if not isinstance(row, dict):
             raise LandingError("DOE manifest has an invalid report entry")
-        name = f"report-{index:04d}.pdf"
-        if row.get("name") != name or row.get("url") != link.url or row.get("label") != link.label:
+        name = row.get("name")
+        if not isinstance(name, str) or name not in {
+            link.object_name,
+            f"report-{index:04d}.pdf",
+        }:
+            raise LandingError("DOE manifest report filename does not match its archive URL")
+        if row.get("url") != link.url or row.get("label") != link.label:
             raise LandingError("DOE manifest report identity does not match the archive")
+        if name not in files or name not in file_entries:
+            raise LandingError(f"DOE landing is missing report payload {name}")
+        expected_files.add(name)
+        report_names.append(name)
         _validate_response_metadata(file_entries[name], link.url)
         report = _parse_pdf(files[name], link)
         if (
@@ -219,7 +283,39 @@ def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
             or row.get("period_end") != report.period_end.isoformat()
         ):
             raise LandingError("DOE manifest report period does not match the landed PDF")
+    if set(files) != expected_files:
+        raise LandingError("DOE landing has unexpected or missing payload files")
+    expected_gaps = [
+        {"start": first.isoformat(), "end": last.isoformat()}
+        for first, last in uncovered_periods(start_month, end_month, links)
+    ]
+    if "uncovered_periods" in manifest and manifest["uncovered_periods"] != expected_gaps:
+        raise LandingError("DOE manifest uncovered periods do not match the archive")
+    metrics = manifest.get("capture_metrics")
+    if metrics is not None and metrics != _capture_metrics(manifest["files"], report_names):
+        raise LandingError("DOE manifest capture metrics do not match landed reports")
     return len(links)
+
+
+def _capture_metrics(
+    file_entries: list[dict[str, Any]], report_names: list[str]
+) -> dict[str, int | float]:
+    entries = {entry["name"]: entry for entry in file_entries}
+    reports = [entries[name] for name in report_names]
+    request_duration_s = sum(
+        entry["http"]["elapsed_s"]
+        for entry in file_entries
+        if isinstance(entry.get("http"), dict)
+        and isinstance(entry["http"].get("elapsed_s"), (int, float))
+    )
+    return {
+        "report_bytes": sum(entry["size"] for entry in reports),
+        "request_duration_s": round(request_duration_s, 3),
+        "reports_with_etag": sum("etag" in entry["http"].get("headers", {}) for entry in reports),
+        "reports_with_last_modified": sum(
+            "last-modified" in entry["http"].get("headers", {}) for entry in reports
+        ),
+    }
 
 
 def _validate_response_metadata(entry: dict[str, Any], requested_url: str) -> None:
@@ -229,6 +325,10 @@ def _validate_response_metadata(entry: dict[str, Any], requested_url: str) -> No
         or metadata.get("status") != 200
         or metadata.get("requested_url") != requested_url
         or not isinstance(metadata.get("final_url"), str)
+        or not isinstance(metadata.get("headers"), dict)
+        or not isinstance(metadata.get("elapsed_s"), (int, float))
+        or isinstance(metadata.get("elapsed_s"), bool)
+        or metadata["elapsed_s"] < 0
     ):
         raise LandingError(f"DOE landing has invalid HTTP metadata for {entry['name']}")
     try:

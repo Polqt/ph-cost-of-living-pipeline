@@ -106,6 +106,41 @@ def test_doe_ingest_cli_routes_the_selected_month_to_doe_application(
     assert captured["storage"] is storage
 
 
+def test_doe_ingest_cli_routes_bounded_ranges_to_doe_application(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(database_url="postgresql://test:test@127.0.0.1/test", landing_root=tmp_path)
+    storage = object()
+    client = object()
+    captured: dict[str, object] = {}
+
+    def ingest_doe_range(**kwargs: object) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr("phcol.cli.load_settings", lambda: settings)
+    monkeypatch.setattr("phcol.cli.storage_from_settings", lambda _settings: storage)
+    monkeypatch.setattr("phcol.cli.doe_http.new_http_client", lambda: nullcontext(client))
+    monkeypatch.setattr("phcol.cli.doe_pipeline.ingest_range", ingest_doe_range)
+
+    assert (
+        main(
+            [
+                "ingest",
+                "--dataset",
+                DOE_DATASET,
+                "--start",
+                "2026-07",
+                "--end",
+                "2026-09",
+            ]
+        )
+        == 0
+    )
+    assert captured["start_month"] == "2026-07"
+    assert captured["end_month"] == "2026-09"
+    assert captured["storage"] is storage
+
+
 def test_doe_replay_cli_routes_without_creating_an_http_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
