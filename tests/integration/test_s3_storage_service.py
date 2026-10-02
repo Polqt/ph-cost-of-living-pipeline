@@ -233,18 +233,13 @@ def test_aistor_doe_ingest_and_replay_round_trip_with_postgres(
     migrated_db: str,
 ) -> None:
     storage, _unused_run_uri = local_s3_run
-    report_url = (
-        "https://prod-cms.doe.gov.ph/documents/d/guest/"
-        "ncr-price-monitoring-07282026-pdf"
-    )
+    report_url = "https://prod-cms.doe.gov.ph/documents/d/guest/ncr-price-monitoring-07282026-pdf"
     archive = (
         "<html><table><tr><td><strong>2026</strong></td><td>August"
         f"<a href='{report_url}'>July 28 to August 3</a>"
         "</td></tr></table></html>"
     ).encode()
-    report = (
-        Path(__file__).parents[1] / "fixtures" / "doe" / "ncr-2026-07-28.pdf"
-    ).read_bytes()
+    report = (Path(__file__).parents[1] / "fixtures" / "doe" / "ncr-2026-07-28.pdf").read_bytes()
     requests: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:

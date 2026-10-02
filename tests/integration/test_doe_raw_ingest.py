@@ -20,11 +20,11 @@ from phcol.core.errors import (
 from phcol.core.logs import configure_logging
 from phcol.db import doe_capture, load
 from phcol.db.payloads import PayloadRow
-from phcol.doe import SOURCE
+from phcol.doe import DATASET, SOURCE
 from phcol.doe.ncr_archive import ARCHIVE_URL, NcrReportLink
 from phcol.doe.ncr_client import DoeNcrClient
 from phcol.doe.ncr_pdf import parse_ncr_report
-from phcol.pipeline.doe import DATASET, DoeRunResult, ingest, ingest_range, replay
+from phcol.pipeline.doe import DoeRunResult, ingest, ingest_range, replay
 from phcol.pipeline.landing import RunLanding, read_landed
 from phcol.pipeline.storage import FilesystemRawStorage
 
@@ -117,9 +117,10 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
     storage_events = [
         record
         for record in caplog.records
-        if record.getMessage() == "raw_storage_completed" and record.dataset == DATASET
+        if record.getMessage() == "raw_storage_completed"
+        and record.__dict__.get("dataset") == DATASET
     ]
-    assert [(record.stage, record.run_id) for record in storage_events] == [
+    assert [(record.__dict__["stage"], record.__dict__["run_id"]) for record in storage_events] == [
         ("landing", str(first.run_id)),
         ("read", str(first.run_id)),
         ("read", str(replayed.run_id)),
@@ -398,7 +399,9 @@ def test_failed_pdf_validation_keeps_failed_run_without_payload_rows(
             "SELECT status, error_class FROM raw.ingestion_run WHERE dataset = %s",
             (DATASET,),
         ).fetchone()
-        payload_count = conn.execute("SELECT count(*) FROM raw.source_payload").fetchone()[0]
+        payload_count_row = conn.execute("SELECT count(*) FROM raw.source_payload").fetchone()
+    assert payload_count_row is not None
+    payload_count = payload_count_row[0]
 
     assert run == ("failed", "contract_violation")
     assert payload_count == 0
@@ -508,7 +511,7 @@ def test_overlapping_range_backfills_keep_stable_payload_identity_and_record_has
 
     storage = FilesystemRawStorage(tmp_path)
 
-    def capture(month: str | None = None):
+    def capture(month: str | None = None) -> DoeRunResult:
         with httpx.Client(transport=httpx.MockTransport(respond)) as http:
             client = DoeNcrClient(http, sleep=lambda _seconds: None)
             if month is not None:
@@ -553,20 +556,22 @@ def test_overlapping_range_backfills_keep_stable_payload_identity_and_record_has
     assert len(set(report_names)) == 1
 
     with psycopg.connect(migrated_db) as conn:
-        versions = [
-            conn.execute(
+        versions = []
+        for result in (first, second, third):
+            version = conn.execute(
                 "SELECT file_name, sha256 FROM raw.source_payload"
                 " WHERE run_id = %s AND kind = 'data'",
                 (result.run_id,),
             ).fetchone()
-            for result in (first, second, third)
-        ]
+            assert version is not None
+            versions.append(version)
         version_state = conn.execute(
             "SELECT count(*), count(*) FILTER (WHERE superseded_by_run_id IS NULL),"
             " count(*) FILTER (WHERE last_seen_run_id = %s)"
             " FROM raw.doe_ncr_observation_version",
             (third.run_id,),
         ).fetchone()
+        assert version_state is not None
 
     assert [filename for filename, _sha in versions] == [first_name] * 3
     assert versions[0][1] == versions[1][1]
@@ -604,15 +609,22 @@ def test_payload_metadata_and_success_state_roll_back_together_on_database_error
         )
 
     with psycopg.connect(migrated_db) as conn:
-        payload_count = conn.execute(
+        payload_count_row = conn.execute(
             "SELECT count(*) FROM raw.source_payload WHERE run_id = %s", (run_id,)
-        ).fetchone()[0]
-        observation_count = conn.execute(
+        ).fetchone()
+        observation_count_row = conn.execute(
             "SELECT count(*) FROM raw.doe_ncr_observation_version"
-        ).fetchone()[0]
-        run_status = conn.execute(
+        ).fetchone()
+        run_status_row = conn.execute(
             "SELECT status FROM raw.ingestion_run WHERE run_id = %s", (run_id,)
-        ).fetchone()[0]
+        ).fetchone()
+
+    assert payload_count_row is not None
+    assert observation_count_row is not None
+    assert run_status_row is not None
+    payload_count = payload_count_row[0]
+    observation_count = observation_count_row[0]
+    run_status = run_status_row[0]
 
     assert payload_count == 0
     assert observation_count == 0

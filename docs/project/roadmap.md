@@ -66,11 +66,13 @@ Later milestones stay intentionally vague until earlier ones produce real knowle
 
 ## M4: DOE fuel prices and cross-source marts
 
+- **Status:** In progress. **M4A source investigation and M4B NCR ingestion are complete**; conformed dimensions and cross-source marts remain.
 - **Objective:** integrate a third, probably messier source and join across sources.
-- **Scope:** verify [doe.md](../data/sources/doe.md); DOE ingestion; conformed dimensions; cross-source marts at an agreed common grain.
+- **Scope:** M4A verified DOE source behavior; M4B implements versioned NCR `COMMON PRICE` ingestion and offline replay. Remaining M4 work is conformed dimensions and cross-source marts at an agreed common grain. See [DOE source evidence and implementation status](../data/sources/doe.md).
 - **Outcome:** multi-source integration, grain alignment, and possibly document or PDF extraction.
 - **Dependencies:** M3 (or M2 if orchestration slips); DOE access verified as feasible.
-- **Exit criteria:** fuel mart with documented grain; at least one cross-source mart answering an overview question; tests pass.
+- **M4B exit criteria (met):** fixture-supported NCR weekly reports are preserved, parsed into versioned PostgreSQL observations, and replayed offline through filesystem or S3-compatible storage. Parser, mocked HTTP, and PostgreSQL behavior run in CI without DOE/AWS calls; licensed AIStor integration is opt-in and visibly skipped when no license is available.
+- **M4 exit criteria:** fuel mart with documented grain; at least one cross-source mart answering an overview question; tests pass.
 
 ## M5: BI
 

@@ -4,11 +4,12 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 from phcol.cli import main
 from phcol.core.errors import InvalidRequest
 from phcol.core.settings import Settings
-from phcol.pipeline.doe import DATASET as DOE_DATASET
+from phcol.doe import DATASET as DOE_DATASET
 
 
 def test_missing_database_setting_exits_2_naming_the_variable(
@@ -88,7 +89,9 @@ def test_start_before_scope_maps_to_exit_2(
 def test_doe_ingest_cli_routes_the_selected_month_to_doe_application(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = Settings(database_url="postgresql://test:test@127.0.0.1/test", landing_root=tmp_path)
+    settings = Settings(
+        database_url=SecretStr("postgresql://test:test@127.0.0.1/test"), landing_root=tmp_path
+    )
     storage = object()
     client = object()
     captured: dict[str, object] = {}
@@ -109,7 +112,9 @@ def test_doe_ingest_cli_routes_the_selected_month_to_doe_application(
 def test_doe_ingest_cli_routes_bounded_ranges_to_doe_application(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = Settings(database_url="postgresql://test:test@127.0.0.1/test", landing_root=tmp_path)
+    settings = Settings(
+        database_url=SecretStr("postgresql://test:test@127.0.0.1/test"), landing_root=tmp_path
+    )
     storage = object()
     client = object()
     captured: dict[str, object] = {}
@@ -144,7 +149,9 @@ def test_doe_ingest_cli_routes_bounded_ranges_to_doe_application(
 def test_doe_replay_cli_routes_without_creating_an_http_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = Settings(database_url="postgresql://test:test@127.0.0.1/test", landing_root=tmp_path)
+    settings = Settings(
+        database_url=SecretStr("postgresql://test:test@127.0.0.1/test"), landing_root=tmp_path
+    )
     storage = object()
     captured: dict[str, object] = {}
 

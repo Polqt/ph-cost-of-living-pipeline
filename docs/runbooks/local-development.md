@@ -164,7 +164,8 @@ Use the same values in `.env`; do not paste them into a committed file. `postgre
 service name for connections from other containers. HeidiSQL runs on Windows, so it connects to
 `127.0.0.1` and the published host port.
 
-After `phcol migrate`, browse the `raw` schema for M1B data. After a dbt build, browse
+After `phcol migrate`, browse the `raw` schema for PSA and DOE data. DOE NCR current and historical
+`COMMON PRICE` observations are stored in `raw.doe_ncr_observation_version`. After a dbt build, browse
 `m2a_dev_staging` and `m2a_dev_marts` (or the schema prefix set by `DBT_SCHEMA`). Useful tables are
 `raw.ingestion_run`, `raw.psa_cpi_observation_version`, `m2a_dev_marts.fct_cpi_monthly`,
 `m2a_dev_marts.fct_cpi_annual_average`, and `m2a_dev_marts.dim_month`. dbt creates the target

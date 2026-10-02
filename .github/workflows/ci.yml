@@ -46,10 +46,11 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy src tests
-      - name: Run Python and PostgreSQL-backed dbt tests
+      - name: Run non-live Python, DOE, PostgreSQL, and dbt tests
         run: uv run pytest -m "not live"
 
   aistor-license:
+    name: Check licensed AIStor availability
     runs-on: ubuntu-latest
     outputs:
       present: ${{ steps.check.outputs.present }}
@@ -60,7 +61,8 @@ jobs:
         run: echo "present=${{ env.AISTOR_LICENSE_B64 != '' }}" >> "$GITHUB_OUTPUT"
 
   object-storage:
-    # Shows as skipped (not green) without the AIStor license secret, e.g. on fork PRs (ADR-010).
+    name: Licensed AIStor integration (skipped without license)
+    # Shows as skipped without the AIStor license secret, e.g. on fork PRs (ADR-010).
     needs: aistor-license
     if: ${{ needs.aistor-license.outputs.present == 'true' }}
     runs-on: ubuntu-latest

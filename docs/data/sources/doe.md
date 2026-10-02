@@ -116,3 +116,9 @@ observations. Raw document byte changes can be compared by stable archive-link f
 observation business key determines whether parsed values changed. Replaying an older landing after a
 newer successful DOE load is rejected to avoid rewinding current observations; restore runs oldest
 first. Preserve the `COMMON PRICE` label and value without claiming or computing its selection method.
+
+M4B supports only the fixture-reviewed NCR report layouts described above. The default non-live CI
+suite exercises parser fixtures, mocked HTTP, PostgreSQL versioning, and filesystem replay without
+calling DOE or AWS. Real S3-compatible replay against AIStor runs in a separate licensed service job
+only when its CI license secret is available; the job is shown as skipped otherwise. See [DOE operating and verification steps](../../runbooks/operations.md#doe-ncr-ingestion-and-replay)
+and the [backfill/replay runbook](../../runbooks/backfill.md#doe-ncr-offline-replay).

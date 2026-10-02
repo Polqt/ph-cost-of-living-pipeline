@@ -10,6 +10,7 @@ from phcol.core.errors import InvalidRequest
 from phcol.core.logs import configure_logging
 from phcol.core.settings import SettingsError, load_settings
 from phcol.db.migrate import migrate
+from phcol.doe import DATASET as DOE_DATASET
 from phcol.doe import ncr_client as doe_http
 from phcol.pipeline import doe as doe_pipeline
 from phcol.pipeline.ingest import ingest, replay
@@ -29,7 +30,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ingest_cmd = commands.add_parser(
         "ingest", help="fetch, land, validate and load a dataset (scheduled runs and backfills)"
     )
-    ingest_cmd.add_argument("--dataset", required=True, choices=[cpi.DATASET, doe_pipeline.DATASET])
+    ingest_cmd.add_argument("--dataset", required=True, choices=[cpi.DATASET, DOE_DATASET])
     ingest_cmd.add_argument(
         "--start", help="start month, YYYY-MM (PSA widens to whole years; DOE uses it inclusively)"
     )
@@ -49,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     replay_cmd.add_argument(
         "--dataset",
-        choices=[cpi.DATASET, doe_pipeline.DATASET],
+        choices=[cpi.DATASET, DOE_DATASET],
         default=cpi.DATASET,
         help="dataset to replay (default: PSA CPI)",
     )
@@ -113,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not location.startswith(("file://", "s3://")):
                 location = Path(location).resolve().as_uri()
             storage = storage_for_uri(location, settings)
-            if args.dataset == doe_pipeline.DATASET:
+            if args.dataset == DOE_DATASET:
                 doe_pipeline.replay(
                     location, database_url=settings.database_url.get_secret_value(), storage=storage
                 )

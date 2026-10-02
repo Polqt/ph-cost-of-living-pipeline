@@ -191,7 +191,13 @@ Do not repeat ingestion solely to rebuild marts.
 No runbook step automatically marks a stale run failed, deletes raw objects, or replays a partial
 landing.
 
-## DOE NCR raw capture
+## DOE NCR ingestion and replay
+
+Apply pending schema migrations before the first load:
+
+```powershell
+uv run --env-file .env phcol migrate
+```
 
 Capture a month with the live official DOE archive (local operator action):
 
@@ -206,7 +212,12 @@ stated intervals overlap the range and records uncovered calendar intervals in e
 uv run --env-file .env phcol ingest --dataset doe_ncr_retail_pump_prices --start 2026-07 --end 2026-09
 ```
 
-Inspect the application run and raw payload references in HeidiSQL:
+Use the local `commands/heidisql/14-doe-operator-verification.sql` query in HeidiSQL to inspect
+ingest/replay runs, immutable payload evidence, current observations,
+revision history, and quarantine rows associated with DOE runs. It is read-only and can return empty
+results before the first DOE load. DOE's approved `#N/A` and blank tokens become
+`not_available` observations; they are not quarantine records. Unsupported report structure or
+invalid source evidence fails the run, and its error is visible on `raw.ingestion_run`.
 
 ```sql
 SELECT run_id, status, mode, requested_start, requested_end, requests_made,
@@ -229,6 +240,13 @@ Replay the `landing_uri` from a succeeded capture without calling DOE:
 ```powershell
 uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-uri "<landing_uri>"
 ```
+
+Replay validates the manifest, object sizes and checksums, archive links, and parsed periods before
+loading observations. It uses the same version loader as ingestion. A landing older than a newer
+successful DOE load is refused to prevent rewinding; when restoring an empty database, replay runs
+oldest-first. For missing/corrupt storage, parser failures, or run-state recovery, follow
+[offline replay](backfill.md#doe-ncr-offline-replay), [object storage](object-storage.md), and
+[pipeline failure recovery](pipeline-failure.md).
 
 Compare successful ingest payloads for report PDFs whose bytes changed at the same archive link.
 This detects document-byte changes only; it does not identify changed numeric observations. Replay
@@ -261,8 +279,8 @@ WHERE previous_sha256 IS NOT NULL
 ORDER BY started_at, file_name;
 ```
 
-This path records immutable archive/PDF evidence and run metadata only. It creates no DOE
-observation table or numeric values while the unit and `COMMON PRICE` definition remain unresolved.
-Capture summaries report PDF count/bytes, sequential request duration, and available ETag/
+DOE capture records immutable archive/PDF evidence and versioned observations. The unit is
+`PHP/liter`; the calculation/selection method behind `COMMON PRICE` remains unknown and the value is
+not recomputed. Capture summaries report PDF count/bytes, sequential request duration, and available ETag/
 Last-Modified headers. They are per-run observations; do not infer a routine reconciliation schedule
 or a latest-report-only watermark yet. CI uses mocked HTTP responses and does not contact DOE.
