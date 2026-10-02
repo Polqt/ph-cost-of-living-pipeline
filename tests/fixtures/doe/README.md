@@ -14,5 +14,8 @@ contain `COMMON PRICE` and `#N/A`; the 2026 PDF also has visibly blank `COMMON P
 Observed 2020 area labels: Caloocan City, Quezon City, Manila, Pasig City, Taguig Cty, Makati City,
 Parañaque City, and Muntinlupa City. Observed 2026 labels add Pasay City, Marikina City,
 Valenzuela City, and Navotas City; the source spells Taguig as `Taguig Cty` in both samples.
-The unit is not printed beside the sampled tables, so their numeric values are not approved for
-warehouse loading yet. See [DOE source findings](../../../docs/data/sources/doe.md).
+The sampled PDFs do not print the unit beside the tables. Separate official DOE Metro Manila/Common
+Pump Price material documents `P/liter`, so M4B's supported parser gate is GO for values in
+`PHP/liter`; the calculation/selection method for `COMMON PRICE` remains unknown and must not be
+interpreted or recomputed. The parser preserves the extracted locality/product labels and trimmed
+numeric, `#N/A`, or approved blank value-cell tokens. See [DOE source findings](../../../docs/data/sources/doe.md).

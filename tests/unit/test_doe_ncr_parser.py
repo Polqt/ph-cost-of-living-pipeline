@@ -53,6 +53,30 @@ def test_official_fixture_has_deterministic_ncr_contract(
             for row in report.observations
             if row.area == "Caloocan City" and row.product == "RON 95"
         ) == Decimal("52.53")
+        assert (
+            next(
+                row.common_price_token
+                for row in report.observations
+                if row.area == "Caloocan City" and row.product == "RON 95"
+            )
+            == "52.53"
+        )
+        assert (
+            next(
+                row.source_area_label
+                for row in report.observations
+                if row.area == "Parañaque City" and row.product == "RON 95"
+            )
+            == "Para\u00f1aque City"
+        )
+        assert (
+            next(
+                row.source_product_label
+                for row in report.observations
+                if row.area == "Caloocan City" and row.product == "RON 95"
+            )
+            == "RON 95"
+        )
     else:
         navotas_unavailable = [
             row
@@ -61,11 +85,22 @@ def test_official_fixture_has_deterministic_ncr_contract(
         ]
         assert len(navotas_unavailable) == 2
         assert all(row.common_price is None for row in navotas_unavailable)
+        assert {row.common_price_token for row in navotas_unavailable} == {""}
+        assert {row.source_area_label for row in navotas_unavailable} == {"Navotas City"}
+        assert {row.source_product_label for row in navotas_unavailable} == {"RON 100", "RON 97"}
         assert next(
             row.common_price
             for row in report.observations
             if row.area == "Caloocan City" and row.product == "RON 91"
         ) == Decimal("85.60")
+        assert (
+            next(
+                row.common_price_token
+                for row in report.observations
+                if row.area == "Caloocan City" and row.product == "RON 91"
+            )
+            == "85.60"
+        )
 
 
 def test_period_parser_supports_as_of_and_weekly_report_titles() -> None:
@@ -94,8 +129,12 @@ def test_parse_ncr_observations_preserves_numeric_and_unavailable_common_price()
 
     assert len(rows) == 7
     assert rows[0].common_price == Decimal("91.25")
+    assert rows[0].common_price_token == "91.25"
+    assert rows[0].source_area_label == "Manila City"
+    assert rows[0].source_product_label == "RON 100"
     assert rows[-1].common_price is None
     assert rows[-1].value_status == "not_available"
+    assert rows[-1].common_price_token == "#N/A"
 
 
 def test_parse_ncr_observations_fails_on_duplicate_business_key() -> None:
@@ -103,6 +142,14 @@ def test_parse_ncr_observations_fails_on_duplicate_business_key() -> None:
     fragments.extend(_one_area_fragments("Manila City", y_offset=-100))
 
     with pytest.raises(NcrParseError, match="duplicate"):
+        parse_ncr_observations(fragments)
+
+
+def test_parse_ncr_observations_rejects_unsupported_common_price_token() -> None:
+    fragments = _one_area_fragments("Manila City")
+    fragments.append(PdfTextFragment(x=653, y=100, text="TBD"))
+
+    with pytest.raises(NcrParseError, match="unsupported common price token"):
         parse_ncr_observations(fragments)
 
 

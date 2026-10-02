@@ -1,6 +1,6 @@
 # Source: Department of Energy (DOE)
 
-**Milestone:** M4 · **Dataset:** NCR retail pump price reports · **Investigation slice:** M4A
+**Milestone:** M4 · **Dataset:** NCR retail pump price reports · **Investigation slice:** M4A / M4B
 
 This document records only the behavior observed in the two official NCR PDF fixtures below.
 It does not establish a production ingestion contract for other report vintages or DOE regions.
@@ -19,13 +19,15 @@ DOE lists the report family on its [NCR pump prices archive](https://doe.gov.ph/
 | Observed products are RON 100, RON 97, RON 95, RON 91, DIESEL, DIESEL PLUS, and KEROSENE. | 2020 and 2026 fixtures. |
 | The 2020 fixture uses the `Cities` section heading and locality labels including `Manila`; the 2026 report uses `AREA` and labels including `Manila City` and the source abbreviation `Taguig Cty`. | 2020 and 2026 fixtures. |
 | `#N/A` appears in `COMMON PRICE`. The 2026 fixture also has visibly blank `COMMON PRICE` cells. | Both fixtures; blank examples are Navotas City RON 100 and RON 97 in the 2026 fixture. |
+| DOE documentation identifies Metro Manila retail price and common pump price values in Philippine pesos per liter (`P/liter`). | [DOE Oil Monitor, 13 January 2014](https://legacy.doe.gov.ph/oil-monitor-13-january-2014) labels Metro Manila `Price Range` and `Common Price` columns followed by `P/liter`; the [DOE FY2023 Year-end Comprehensive Report](https://legacy.doe.gov.ph/sites/default/files/pdf/downstream_oil/year-end-comprehensive-report-FY2023.pdf) states a common pump price in pesos per liter. |
 | The sampled PDFs are text based and can be read deterministically with positional PDF text extraction. | Fixture backed parser tests in `tests/unit/test_doe_ncr_parser.py`. |
 
 ## DOCUMENTED
 
-The DOE website labels this report family as NCR retail pump-price monitoring. The report itself
-does not label the `COMMON PRICE` calculation method or print a unit beside the table in either
-sampled fixture.
+The DOE website labels this report family as NCR retail pump-price monitoring. The sampled 2020
+and 2026 PDFs do not print a unit beside their tables; other official DOE material for Metro
+Manila/Common Pump Price documents `P/liter`. This supports the parser/loader unit `PHP/liter`.
+The sampled PDFs and cited unit evidence do not define how DOE selects or calculates `COMMON PRICE`.
 
 ## INFERRED
 
@@ -33,15 +35,14 @@ sampled fixture.
 - A blank cell or `#N/A` in `COMMON PRICE` represents an unavailable value in these reports. The
   parser preserves both as `value_status=not_available` and `value=NULL`. Empty cells are accepted
   only for the two verified 2026 Navotas rows; unapproved blanks fail closed.
-- `COMMON PRICE` must remain the source's measure name. It must not be called an average or assigned
-  a derived calculation without authoritative DOE documentation.
+- `COMMON PRICE` must remain the source's measure name. It must not be called an arithmetic average
+  or assigned a derived calculation without authoritative DOE documentation.
 
-## UNKNOWN / BLOCKING
+## UNKNOWN
 
-- **Unit and numeric price semantics:** UNKNOWN. Neither sampled official PDF states the table unit.
-  **Do not load numeric observations into PostgreSQL or expose them as currency-per-liter values
-  until DOE evidence confirms the unit and the meaning of `COMMON PRICE`.** M4B must resolve this
-  before implementing a numeric loader.
+- **`COMMON PRICE` calculation/selection method:** UNKNOWN. No cited DOE material establishes that
+  it is an arithmetic average or specifies how it is selected. Store DOE's published value as the
+  named measure; do not recompute or reinterpret it.
 - Whether blank `COMMON PRICE` cells always mean unavailable across other report vintages.
 - Whether old reports can revise, be withdrawn, or be replaced after publication.
 - History depth, publication cadence, and completeness outside the two samples.
@@ -51,11 +52,15 @@ sampled fixture.
 
 ## Supported parser slice
 
-`src/phcol/doe/ncr_pdf.py` parses only the sampled NCR report forms. It validates dates, the expected
-product order, locality labels, and `COMMON PRICE` values. It treats `#N/A` and the two verified
-blank 2026 Navotas cells as unavailable, parses numeric tokens as `Decimal`, rejects duplicate
-locality/product keys and unapproved blank cells, and fails on structural drift. It does not fetch
-reports, persist records, or qualify numeric values for loading.
+`src/phcol/doe/ncr_pdf.py` parses only the sampled 2020 as-of and 2026 weekly NCR report forms. It
+validates dates, expected product order, locality labels, and `COMMON PRICE` values. Parser
+observations retain normalized lookup labels and original extracted DOE locality/product labels
+and trimmed value-cell token. `#N/A` and the two verified blank 2026 Navotas cells become `value_status=not_available` and
+`common_price=NULL`; the source token remains `#N/A` or empty, respectively. Numeric tokens are
+parsed as `Decimal`. Duplicate locality/product keys, unapproved blank cells, and structural drift
+fail closed. This supported slice returns **GO** for M4B numeric observation development using
+`PHP/liter` and DOE's `COMMON PRICE` measure, without calculation-method interpretation. The parser
+does not fetch reports or persist records.
 
 Any new PDF vintage must be captured as an unmodified fixture and pass an explicit contract review
 before it is considered supported. Do not add OCR or browser automation to work around layout drift.
@@ -81,9 +86,9 @@ routine reconciliation cadence or validator strategy. HTTP behavior is tested wi
 Requests use HTTPS only and accept `doe.gov.ph` subdomains plus the one CloudFront hostname observed
 on the DOE archive page. Redirects are revalidated before they are followed.
 
-This is a raw-capture milestone only. Replay revalidates the manifest, archive links, PDFs, hashes,
+This was a raw-capture milestone only. Replay revalidates the manifest, archive links, PDFs, hashes,
 and report periods without contacting DOE. PostgreSQL contains the capture run and payload locators;
 it does not contain DOE numeric observations. Raw document byte changes can be compared by stable
-archive-link filename, but that does not establish which parsed observation changed. Keep the numeric
-loader and A→B→A observation versioning out until the unit and `COMMON PRICE` semantics are confirmed
-by authoritative DOE evidence.
+archive-link filename, but that does not establish which parsed observation changed. Numeric loading
+and A→B→A observation versioning belong to M4B; preserve the `COMMON PRICE` label and value without
+claiming or computing its selection method.

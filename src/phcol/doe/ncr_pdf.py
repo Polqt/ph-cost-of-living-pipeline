@@ -67,7 +67,10 @@ class PdfTextFragment:
 @dataclass(frozen=True)
 class NcrObservation:
     area: str
+    source_area_label: str
     product: str
+    source_product_label: str
+    common_price_token: str
     common_price: Decimal | None
     value_status: str
 
@@ -147,16 +150,24 @@ def parse_ncr_observations(
             if item.x < 80 and _is_area_name(_normalize_area(item.text))
         ]
         area_groups = _groups_for_page(page_rows, area_fragments, page_number, seen_areas)
-        for area, rows in area_groups:
+        for area, source_area_label, rows in area_groups:
             seen_areas.add(area)
-            for product, row_y in rows:
-                prices = [
+            for product, row_y, source_product_label in rows:
+                price_cell = [
                     item
                     for item in page_fragments
-                    if abs(item.x - common_price_x) <= 15
-                    and abs(item.y - row_y) <= 2.5
-                    and _is_price_token(item.text)
+                    if abs(item.x - common_price_x) <= 15 and abs(item.y - row_y) <= 2.5
                 ]
+                unsupported = [
+                    item.text.strip() for item in price_cell if not _is_price_token(item.text)
+                ]
+                if unsupported:
+                    tokens = ", ".join(repr(token) for token in unsupported)
+                    raise NcrParseError(
+                        f"NCR common price cell contains unsupported common price token "
+                        f"for {area} / {product}: {tokens}"
+                    )
+                prices = [item for item in price_cell if _is_price_token(item.text)]
                 if len(prices) > 1:
                     raise NcrParseError(
                         f"NCR common price cell is ambiguous for {area} / {product}"
@@ -171,7 +182,8 @@ def parse_ncr_observations(
                         f"NCR populated row has a misaligned common price for {area} / {product}"
                     )
                 # `#N/A` and the two explicitly verified blank cells mean not available.
-                price_text = prices[0].text.strip().upper() if prices else "#N/A"
+                price_token = prices[0].text.strip() if prices else ""
+                price_text = price_token.upper() if price_token else "#N/A"
                 price = _parse_price(price_text, area, product)
                 key = (area, product)
                 if key in seen_keys:
@@ -180,7 +192,10 @@ def parse_ncr_observations(
                 observations.append(
                     NcrObservation(
                         area=area,
+                        source_area_label=source_area_label,
                         product=product,
+                        source_product_label=source_product_label,
+                        common_price_token=price_token,
                         common_price=price,
                         value_status="not_available" if price is None else "available",
                     )
@@ -237,20 +252,20 @@ def parse_ncr_report(payload: bytes) -> NcrReport:
     return NcrReport(period_start, period_end, observations)
 
 
-def _page_rows(fragments: list[PdfTextFragment]) -> list[tuple[str, float]]:
-    rows: list[tuple[str, float]] = []
+def _page_rows(fragments: list[PdfTextFragment]) -> list[tuple[str, float, str]]:
+    rows: list[tuple[str, float, str]] = []
     for item in fragments:
         product = " ".join(item.text.upper().split())
         if 80 <= item.x <= 125 and product in _PRODUCT_SET:
-            if any(abs(item.y - row_y) < 1 for _, row_y in rows):
+            if any(abs(item.y - row_y) < 1 for _, row_y, _ in rows):
                 raise NcrParseError("duplicate or overlapping DOE product rows")
-            rows.append((product, item.y))
+            rows.append((product, item.y, item.text.strip()))
     rows.sort(key=lambda row: row[1], reverse=True)
     if len(rows) % len(PRODUCTS) != 0:
         raise NcrParseError("NCR product rows do not form complete expected product groups")
     for start in range(0, len(rows), len(PRODUCTS)):
         group = rows[start : start + len(PRODUCTS)]
-        if tuple(product for product, _ in group) != PRODUCTS:
+        if tuple(product for product, _, _ in group) != PRODUCTS:
             raise NcrParseError("NCR product order or expected products changed")
     return rows
 
@@ -271,12 +286,12 @@ def _common_price_column_x(fragments: list[PdfTextFragment]) -> float:
 
 
 def _groups_for_page(
-    rows: list[tuple[str, float]],
+    rows: list[tuple[str, float, str]],
     area_fragments: list[PdfTextFragment],
     page_number: int,
     previous_page_names: set[str],
-) -> list[tuple[str, list[tuple[str, float]]]]:
-    groups: list[tuple[str, list[tuple[str, float]]]] = []
+) -> list[tuple[str, str, list[tuple[str, float, str]]]]:
+    groups: list[tuple[str, str, list[tuple[str, float, str]]]] = []
     for start in range(0, len(rows), len(PRODUCTS)):
         group = rows[start : start + len(PRODUCTS)]
         top_y, bottom_y = group[0][1], group[-1][1]
@@ -298,7 +313,7 @@ def _groups_for_page(
                 f"missing DOE area label for page {page_number} product group near y={top_y:.1f}"
             )
         area = _normalize_area(labels[0].text)
-        groups.append((area, group))
+        groups.append((area, labels[0].text.strip(), group))
     return groups
 
 
