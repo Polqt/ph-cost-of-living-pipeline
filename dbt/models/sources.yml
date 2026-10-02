@@ -64,3 +64,37 @@ sources:
             description: Most recent successful run that observed this unchanged version.
           - name: superseded_by_run_id
             description: Run that replaced this version; NULL identifies the accepted current version.
+      - name: doe_ncr_observation_version
+        description: >
+          Append-only version history for DOE NCR retail pump-price COMMON PRICE observations.
+          Its business key is report_period_start, report_period_end, area_label_raw,
+          product_label_raw, and measure_label_raw. Current observations have
+          superseded_by_run_id IS NULL. DOE's method for selecting or calculating COMMON PRICE
+          is unknown and is not reinterpreted here.
+        columns:
+          - name: version_id
+            description: Surrogate identifier for one stored source observation version.
+          - name: report_period_start
+            description: Inclusive start date of the DOE-reported observation period.
+          - name: report_period_end
+            description: Inclusive end date of the DOE-reported observation period; equal to the start for an as-of report.
+          - name: area_label_raw
+            description: DOE locality label retained as received; no cross-source geography mapping is implied.
+          - name: product_label_raw
+            description: DOE fuel product or grade label retained as received.
+          - name: measure_label_raw
+            description: DOE measure label retained as received; supported M4B rows use COMMON PRICE.
+          - name: value
+            description: Positive numeric PHP/liter value when available; NULL for not_available observations.
+          - name: unit
+            description: Unit recorded by M4B; supported DOE NCR prices use PHP/liter.
+          - name: value_status
+            description: available or not_available; unavailable observations retain a NULL value.
+          - name: raw_value_token
+            description: Trimmed source cell token; preserves #N/A or a blank token for unavailable values.
+          - name: first_seen_run_id
+            description: Run that first observed this version.
+          - name: last_seen_run_id
+            description: Most recent successful run that observed this unchanged version.
+          - name: superseded_by_run_id
+            description: Run that replaced this version; NULL identifies the current accepted version.

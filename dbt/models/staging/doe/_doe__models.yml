@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: stg_doe_ncr__observations
+    description: >
+      Current accepted DOE NCR COMMON PRICE observations from M4B's versioned raw table.
+      Grain is one row per report_period_start, report_period_end, area_label_raw,
+      product_label_raw, and measure_label_raw. A singleton date represents an as-of report;
+      a multi-day interval remains an interval. Source labels, units, availability status, and
+      raw value tokens are preserved. not_available observations retain a NULL common_price.
+      DOE's COMMON PRICE selection/calculation method is unknown. Materialized as a view so it
+      always reflects the current raw versions.
+    columns:
+      - name: version_id
+        description: Raw observation-version identifier; lineage, not business identity.
+        data_tests: [not_null]
+      - name: report_period_start
+        description: DOE-reported observation period start; part of the business key.
+        data_tests: [not_null]
+      - name: report_period_end
+        description: DOE-reported observation period end; part of the business key.
+        data_tests: [not_null]
+      - name: area_label_raw
+        description: Source-native DOE locality label; part of the business key.
+        data_tests: [not_null]
+      - name: product_label_raw
+        description: Source-native DOE product or grade label; part of the business key.
+        data_tests: [not_null]
+      - name: measure_label_raw
+        description: Source-native measure label; part of the business key.
+        data_tests: [not_null]
+      - name: common_price
+        description: DOE-reported COMMON PRICE in PHP/liter; NULL when value_status is not_available.
+      - name: unit
+        description: Recorded source unit; supported DOE NCR observations use PHP/liter.
+        data_tests: [not_null]
+      - name: value_status
+        description: available or not_available, preserving the raw observation's availability state.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [available, not_available]
+      - name: raw_value_token
+        description: Trimmed DOE source cell token retained even when common_price is NULL.
+        data_tests: [not_null]
+      - name: first_seen_run_id
+        description: Run that first observed this current version.
+        data_tests: [not_null]
+      - name: last_seen_run_id
+        description: Most recent run that observed this unchanged current version.
+        data_tests: [not_null]

@@ -204,6 +204,7 @@ def test_dbt_monthly_cpi_uses_current_versions_and_preserves_unavailable_rows(
         assert stage_count == 4
         assert materializations == {
             "stg_psa_cpi__observations": "VIEW",
+            "stg_doe_ncr__observations": "VIEW",
             "dim_month": "VIEW",
             "fct_cpi_monthly": "BASE TABLE",
             "fct_cpi_annual_average": "BASE TABLE",
