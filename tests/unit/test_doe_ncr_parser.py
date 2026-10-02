@@ -132,6 +132,7 @@ def test_parse_ncr_observations_preserves_numeric_and_unavailable_common_price()
     assert rows[0].common_price_token == "91.25"
     assert rows[0].source_area_label == "Manila City"
     assert rows[0].source_product_label == "RON 100"
+    assert rows[0].source_measure_label == "COMMON PRICE"
     assert rows[-1].common_price is None
     assert rows[-1].value_status == "not_available"
     assert rows[-1].common_price_token == "#N/A"
@@ -150,6 +151,35 @@ def test_parse_ncr_observations_rejects_unsupported_common_price_token() -> None
     fragments.append(PdfTextFragment(x=653, y=100, text="TBD"))
 
     with pytest.raises(NcrParseError, match="unsupported common price token"):
+        parse_ncr_observations(fragments)
+
+
+def test_parse_ncr_observations_rejects_non_positive_common_price() -> None:
+    fragments = _one_area_fragments("Manila City")
+    price_index = next(
+        index for index, item in enumerate(fragments) if item.text == "91.25" and item.y == 100
+    )
+    fragments[price_index] = PdfTextFragment(x=652, y=100, text="0.00")
+
+    with pytest.raises(NcrParseError, match="invalid DOE common price"):
+        parse_ncr_observations(fragments)
+
+
+def test_parse_ncr_observations_rejects_unapproved_missing_token_casing() -> None:
+    fragments = _one_area_fragments("Manila City")
+    missing_index = next(index for index, item in enumerate(fragments) if item.text == "#N/A")
+    fragments[missing_index] = PdfTextFragment(x=652, y=40, text="#n/a")
+
+    with pytest.raises(NcrParseError, match="unsupported common price token"):
+        parse_ncr_observations(fragments)
+
+
+def test_parse_ncr_observations_rejects_changed_measure_heading() -> None:
+    fragments = _one_area_fragments("Manila City")
+    header_index = next(index for index, item in enumerate(fragments) if item.text == "COMMON")
+    fragments[header_index] = PdfTextFragment(x=645, y=130, text="UNCOMMON")
+
+    with pytest.raises(NcrParseError, match="COMMON PRICE column"):
         parse_ncr_observations(fragments)
 
 

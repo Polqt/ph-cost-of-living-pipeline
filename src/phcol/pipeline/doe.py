@@ -14,6 +14,7 @@ from phcol.core.errors import ContractViolation, InvalidRequest, LandingError
 from phcol.core.logs import log_context
 from phcol.db import doe_capture, load
 from phcol.db.payloads import PayloadRow
+from phcol.doe import DATASET, SOURCE
 from phcol.doe.ncr_archive import (
     ARCHIVE_URL,
     NcrReportLink,
@@ -29,8 +30,6 @@ from phcol.pipeline.landing import RunLanding
 from phcol.pipeline.storage import FilesystemRawStorage, RawStorage
 
 log = logging.getLogger(__name__)
-SOURCE = "doe"
-DATASET = "doe_ncr_retail_pump_prices"
 
 
 @dataclass(frozen=True)

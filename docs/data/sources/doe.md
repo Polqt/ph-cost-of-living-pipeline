@@ -55,12 +55,34 @@ The sampled PDFs and cited unit evidence do not define how DOE selects or calcul
 `src/phcol/doe/ncr_pdf.py` parses only the sampled 2020 as-of and 2026 weekly NCR report forms. It
 validates dates, expected product order, locality labels, and `COMMON PRICE` values. Parser
 observations retain normalized lookup labels and original extracted DOE locality/product labels
-and trimmed value-cell token. `#N/A` and the two verified blank 2026 Navotas cells become `value_status=not_available` and
-`common_price=NULL`; the source token remains `#N/A` or empty, respectively. Numeric tokens are
-parsed as `Decimal`. Duplicate locality/product keys, unapproved blank cells, and structural drift
-fail closed. This supported slice returns **GO** for M4B numeric observation development using
+and trimmed value-cell token. Exact `#N/A` and the two verified blank 2026 Navotas cells become
+`value_status=not_available` and `common_price=NULL`; the source token remains `#N/A` or empty,
+respectively. Positive numeric tokens are parsed as `Decimal`; non-positive values, duplicate
+locality/product keys, unapproved blank cells, and structural drift fail closed. This supported
+slice returns **GO** for M4B numeric observation development using
 `PHP/liter` and DOE's `COMMON PRICE` measure, without calculation-method interpretation. The parser
 does not fetch reports or persist records.
+
+## Versioned observation model
+
+`raw.doe_ncr_observation_version` has grain report period × extracted DOE locality label × extracted
+DOE fuel product/grade label × extracted DOE measure label. Its business key is
+`(report_period_start, report_period_end, area_label_raw, product_label_raw, measure_label_raw)`;
+run IDs, report URLs, row order, and PDF hashes do not define observation identity. The supported
+measure label is `COMMON PRICE`, and the documented unit is `PHP/liter`.
+
+Each row stores the parsed decimal value or `NULL`, `value_status`, the trimmed source cell token,
+and first-seen, last-seen, and superseding run IDs. `#N/A` and approved empty tokens are valid
+`not_available` observations. If DOE changes a previously available cell to an approved unavailable
+marker, the loader supersedes the old version and stores the unavailable state as a new current
+version; the old value remains queryable in history. This is a valid source state transition, not a
+quarantine event. Equal numeric values with different decimal formatting remain unchanged. Changed
+values or status create a new version, including A→B→A. PostgreSQL enforces one current version per
+business key and one version per key per first-seen run.
+
+Ticket 02 implements the DOE-specific migration and transactional loader. The existing M4A capture
+path remains raw-only until Ticket 03 connects it to this loader; the table is not populated by that
+capture path yet.
 
 Any new PDF vintage must be captured as an unmodified fixture and pass an explicit contract review
 before it is considered supported. Do not add OCR or browser automation to work around layout drift.
@@ -89,6 +111,6 @@ on the DOE archive page. Redirects are revalidated before they are followed.
 This was a raw-capture milestone only. Replay revalidates the manifest, archive links, PDFs, hashes,
 and report periods without contacting DOE. PostgreSQL contains the capture run and payload locators;
 it does not contain DOE numeric observations. Raw document byte changes can be compared by stable
-archive-link filename, but that does not establish which parsed observation changed. Numeric loading
-and A→B→A observation versioning belong to M4B; preserve the `COMMON PRICE` label and value without
-claiming or computing its selection method.
+archive-link filename, but that does not establish which parsed observation changed. Preserve the
+`COMMON PRICE` label and value without claiming or computing its selection method. Ticket 02 adds
+the versioned table and loader; Ticket 03 connects that loader to capture and replay.

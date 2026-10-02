@@ -70,6 +70,7 @@ class NcrObservation:
     source_area_label: str
     product: str
     source_product_label: str
+    source_measure_label: str
     common_price_token: str
     common_price: Decimal | None
     value_status: str
@@ -143,6 +144,7 @@ def parse_ncr_observations(
         if not page_rows:
             raise NcrParseError("NCR table page has no product rows")
         common_price_x = _common_price_column_x(page_fragments)
+        common_price_label = _common_price_label(page_fragments, common_price_x)
 
         area_fragments = [
             item
@@ -195,6 +197,7 @@ def parse_ncr_observations(
                         source_area_label=source_area_label,
                         product=product,
                         source_product_label=source_product_label,
+                        source_measure_label=common_price_label,
                         common_price_token=price_token,
                         common_price=price,
                         value_status="not_available" if price is None else "available",
@@ -271,7 +274,9 @@ def _page_rows(fragments: list[PdfTextFragment]) -> list[tuple[str, float, str]]
 
 
 def _common_price_column_x(fragments: list[PdfTextFragment]) -> float:
-    common_headers = [item for item in fragments if item.x > 100 and "COMMON" in item.text.upper()]
+    common_headers = [
+        item for item in fragments if item.x > 100 and item.text.strip().upper() == "COMMON"
+    ]
     price_headers = [
         item for item in fragments if item.x > 100 and item.text.strip().upper() == "PRICE"
     ]
@@ -283,6 +288,24 @@ def _common_price_column_x(fragments: list[PdfTextFragment]) -> float:
     if len(positions) != 1:
         raise NcrParseError("NCR COMMON PRICE column is missing or ambiguous")
     return next(iter(positions))
+
+
+def _common_price_label(fragments: list[PdfTextFragment], column_x: float) -> str:
+    common_headers = [
+        item for item in fragments if item.x > 100 and item.text.strip().upper() == "COMMON"
+    ]
+    price_headers = [
+        item for item in fragments if item.x > 100 and item.text.strip().upper() == "PRICE"
+    ]
+    labels = {
+        f"{common.text.strip()} {price.text.strip()}"
+        for common in common_headers
+        for price in price_headers
+        if abs(price.x - column_x) <= 0.5 and abs(common.y - price.y) <= 15
+    }
+    if len(labels) != 1:
+        raise NcrParseError("NCR COMMON PRICE label is missing or ambiguous")
+    return next(iter(labels))
 
 
 def _groups_for_page(
@@ -324,7 +347,7 @@ def _parse_price(text: str, area: str, product: str) -> Decimal | None:
         value = Decimal(text)
     except InvalidOperation as error:
         raise NcrParseError(f"invalid DOE common price for {area} / {product}: {text}") from error
-    if not value.is_finite() or value < 0:
+    if not value.is_finite() or value <= 0:
         raise NcrParseError(f"invalid DOE common price for {area} / {product}: {text}")
     return value
 
@@ -340,7 +363,7 @@ def _is_area_name(text: str) -> bool:
 
 
 def _is_price_token(text: str) -> bool:
-    return text.strip().upper() == "#N/A" or bool(re.fullmatch(r"\d+(?:\.\d{1,2})?", text.strip()))
+    return text.strip() == "#N/A" or bool(re.fullmatch(r"\d+(?:\.\d{1,2})?", text.strip()))
 
 
 def _month_number(month: str) -> int:

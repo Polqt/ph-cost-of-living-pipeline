@@ -86,7 +86,8 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
             (DATASET,),
         ).fetchall()
         doe_tables = conn.execute(
-            "SELECT to_regclass('raw.doe_ncr_observation_version')"
+            "SELECT to_regclass('raw.doe_ncr_observation_version'),"
+            " (SELECT count(*) FROM raw.doe_ncr_observation_version)"
         ).fetchone()
 
     assert runs == [
@@ -94,7 +95,7 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
         (replayed.run_id, "replay", "succeeded", first.run_id),
     ]
     assert payloads == [("archive.html", "listing"), (report_name, "data")] * 2
-    assert doe_tables == (None,)
+    assert doe_tables == ("raw.doe_ncr_observation_version", 0)
     storage_events = [
         record
         for record in caplog.records

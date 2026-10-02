@@ -4,14 +4,14 @@ Running the same logical ingestion more than once MUST NOT create unintended dup
 
 ## Every pipeline documents
 
-| Item | PSA CPI (proposed from M1A evidence, see [psa.md](../data/sources/psa.md#grain-and-identity)) |
-|---|---|
-| Dataset grain | one value per source table × geography × commodity × year × period |
-| Business key | `(source_table_id, geography_name, commodity_code, ref_year, ref_period)` |
-| Duplicate strategy | Compare with the **current version** numerically: equal → no new version; different → new version |
-| DB uniqueness | One current version per business key (partial unique index), one version per key per run |
-| Rerun behavior | Unchanged source → zero new versions; the run and payload are still recorded as events |
-| Replay behavior | Loading from a preserved payload goes through the same compare-and-version code |
+| Item | PSA CPI (see [psa.md](../data/sources/psa.md#grain-and-identity)) | DOE NCR |
+|---|---|---|
+| Dataset grain | one value per source table × geography × commodity × year × period | one `COMMON PRICE` per report-period range × DOE locality label × product/grade label |
+| Business key | `(source_table_id, geography_name, commodity_code, ref_year, ref_period)` | `(report_period_start, report_period_end, area_label_raw, product_label_raw, measure_label_raw)` |
+| Duplicate strategy | Compare with the **current version** numerically: equal → no new version; different → new version | Compare numeric value and status with current: equal → no new version; different → new version |
+| DB uniqueness | One current version per business key (partial unique index), one version per key per run | One current version per business key (partial unique index), one version per key per first-seen run |
+| Rerun behavior | Unchanged source → zero new versions; the run and payload are still recorded as events | Unchanged report → zero new versions; unchanged rows update `last_seen_run_id` |
+| Replay behavior | Loading from a preserved payload goes through the same compare-and-version code | Replay uses the same DOE report parser and compare-and-version loader |
 
 ## Five things that look like "duplicates" but aren't the same
 
@@ -49,6 +49,7 @@ for each observation in the validated snapshot:
 - Enforced in PostgreSQL: `UNIQUE (business key) WHERE superseded_by_run_id IS NULL` (one current version), plus `UNIQUE (business key, first_seen_run_id)` (a run can't create two versions of one key).
 - Keys that disappear from a later snapshot are **not** deleted or superseded automatically. The contract fails when in-scope labels vanish (see [psa.md contract](../data/sources/psa.md#source-contract-proposed-from-observed-responses)).
 - If an existing available CPI value becomes `..`, the current version remains current and the cell is quarantined as `value_disappeared`.
+- DOE's approved `#N/A` and blank markers are valid `not_available` states, not invalid values. If one replaces an available DOE value, the current row is superseded and the unavailable state becomes a new current version; the previous value remains in history. See the [DOE source contract](../data/sources/doe.md#versioned-observation-model).
 - Staging reads current versions. History stays queryable for "as first published" analysis.
 
 ## Transactions
