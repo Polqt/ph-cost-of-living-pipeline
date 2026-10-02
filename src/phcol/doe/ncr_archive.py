@@ -81,25 +81,33 @@ def reports_for_range(
         for href, label in links:
             url = urljoin(ARCHIVE_URL, href)
             start, end = _period(label, row_year)
-            if start <= range_end and end >= range_start:
-                if not _looks_like_report(href):
-                    raise ContractViolation(
-                        "unrecognized_report_link",
-                        f"DOE archive has an unrecognized link for report period {label!r}",
-                    )
-                _validate_report_url(url)
-                reports.append(NcrReportLink(label, url, start, end))
-    if not reports:
+            reports.append(NcrReportLink(label, url, start, end))
+
+    if len({report.url for report in reports}) != len(reports):
+        raise ContractViolation(
+            "duplicate_report_link",
+            "DOE NCR archive repeats a report link with conflicting or duplicate labels",
+        )
+
+    selected = [
+        report
+        for report in reports
+        if report.period_start <= range_end and report.period_end >= range_start
+    ]
+    if not selected:
         raise ContractViolation(
             "no_reports",
             f"DOE NCR archive has no report overlapping {start_month} through {end_month}",
         )
-    if len({report.url for report in reports}) != len(reports):
-        raise ContractViolation(
-            "duplicate_report_link",
-            f"DOE NCR archive repeats a report link for {start_month} through {end_month}",
-        )
-    return tuple(sorted(reports, key=lambda report: (report.period_start, report.url)))
+    for report in selected:
+        href = urlsplit(report.url).path
+        if not _looks_like_report(href):
+            raise ContractViolation(
+                "unrecognized_report_link",
+                f"DOE archive has an unrecognized link for report period {report.label!r}",
+            )
+        _validate_report_url(report.url)
+    return tuple(sorted(selected, key=lambda report: (report.period_start, report.url)))
 
 
 def validate_month_range(start_month: str, end_month: str) -> tuple[date, date]:

@@ -48,7 +48,7 @@ def ingest(
     http: DoeNcrClient,
     run_id: UUID | None = None,
 ) -> DoeRunResult:
-    """Capture one month of validated official DOE NCR PDFs, without loading values."""
+    """Capture and load validated official DOE NCR reports for one month."""
     return ingest_range(
         start_month=month,
         end_month=month,
@@ -68,7 +68,7 @@ def ingest_range(
     http: DoeNcrClient,
     run_id: UUID | None = None,
 ) -> DoeRunResult:
-    """Capture all official NCR reports overlapping inclusive month bounds."""
+    """Capture and load all official NCR reports overlapping inclusive month bounds."""
     range_start, range_end = validate_month_range(start_month, end_month)
     resolved_years = list(range(range_start.year, range_end.year + 1))
 
@@ -138,7 +138,8 @@ def ingest_range(
                 },
             )
             manifest, files = read_landed_logged(storage, run_uri, selected_run_id, dataset=DATASET)
-            report_count = _validate_capture(manifest, files)
+            parsed_reports = _validate_capture(manifest, files)
+            report_count = len(parsed_reports)
             payloads = _payload_rows(manifest, storage, run_uri)
             log.info(
                 "doe_capture_summary",
@@ -152,7 +153,7 @@ def ingest_range(
                     **capture_metrics,
                 },
             )
-            doe_capture.complete_capture(
+            load_counts = doe_capture.complete_capture(
                 database_url,
                 run_id=selected_run_id,
                 dataset=DATASET,
@@ -161,7 +162,19 @@ def ingest_range(
                 resolved_years=resolved_years,
                 landing_uri=run_uri,
                 payloads=payloads,
+                reports=parsed_reports,
                 requests_made=http.requests_made,
+            )
+            log.info(
+                "doe_observations_loaded",
+                extra={
+                    "run_id": str(selected_run_id),
+                    "dataset": DATASET,
+                    "observations_received": load_counts.observations_received,
+                    "versions_inserted": load_counts.versions_inserted,
+                    "versions_superseded": load_counts.versions_superseded,
+                    "observations_unchanged": load_counts.observations_unchanged,
+                },
             )
         except Exception as error:
             if not landing_verified:
@@ -199,13 +212,14 @@ def replay(
         load.start_run(database_url, run_id, DATASET, None, None, mode="replay")
         try:
             manifest, files = read_landed_logged(selected_storage, run_uri, run_id, dataset=DATASET)
-            report_count = _validate_capture(manifest, files)
+            parsed_reports = _validate_capture(manifest, files)
+            report_count = len(parsed_reports)
             payloads = _payload_rows(manifest, selected_storage, run_uri)
             original_run_id = UUID(manifest["run_id"])
             start_month = manifest["requested_start"]
             end_month = manifest["requested_end"]
             resolved_years = manifest["resolved_years"]
-            doe_capture.complete_capture(
+            load_counts = doe_capture.complete_capture(
                 database_url,
                 run_id=run_id,
                 dataset=DATASET,
@@ -214,8 +228,20 @@ def replay(
                 resolved_years=resolved_years,
                 landing_uri=run_uri,
                 payloads=payloads,
+                reports=parsed_reports,
                 requests_made=manifest["requests_made"],
                 replay_of_run_id=original_run_id,
+            )
+            log.info(
+                "doe_observations_loaded",
+                extra={
+                    "run_id": str(run_id),
+                    "dataset": DATASET,
+                    "observations_received": load_counts.observations_received,
+                    "versions_inserted": load_counts.versions_inserted,
+                    "versions_superseded": load_counts.versions_superseded,
+                    "observations_unchanged": load_counts.observations_unchanged,
+                },
             )
         except Exception as error:
             try:
@@ -228,7 +254,7 @@ def replay(
     return DoeRunResult(run_id, "succeeded", run_uri, report_count)
 
 
-def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
+def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> tuple[NcrReport, ...]:
     if manifest.get("source") != SOURCE or manifest.get("dataset") != DATASET:
         raise LandingError("landing is not a DOE NCR raw capture")
     start_month = manifest.get("requested_start")
@@ -260,6 +286,7 @@ def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
         raise LandingError("DOE report PDF has an invalid payload kind")
     expected_files = {"archive.html"}
     report_names: list[str] = []
+    reports: list[NcrReport] = []
     for index, (link, row) in enumerate(zip(links, report_rows, strict=True), start=1):
         if not isinstance(row, dict):
             raise LandingError("DOE manifest has an invalid report entry")
@@ -277,6 +304,7 @@ def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
         report_names.append(name)
         _validate_response_metadata(file_entries[name], link.url)
         report = _parse_pdf(files[name], link)
+        reports.append(report)
         if (
             row.get("period_start") != report.period_start.isoformat()
             or row.get("period_end") != report.period_end.isoformat()
@@ -293,7 +321,7 @@ def _validate_capture(manifest: dict[str, Any], files: dict[str, bytes]) -> int:
     metrics = manifest.get("capture_metrics")
     if metrics is not None and metrics != _capture_metrics(manifest["files"], report_names):
         raise LandingError("DOE manifest capture metrics do not match landed reports")
-    return len(links)
+    return tuple(reports)
 
 
 def _capture_metrics(

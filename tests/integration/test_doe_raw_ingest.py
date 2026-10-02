@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,12 +9,13 @@ import psycopg
 import pytest
 from psycopg.errors import CheckViolation
 
-from phcol.core.errors import ContractViolation, LandingError
+from phcol.core.errors import ContractViolation, LandingError, SourceRejected
 from phcol.core.logs import configure_logging
 from phcol.db import doe_capture, load
 from phcol.db.payloads import PayloadRow
 from phcol.doe.ncr_archive import ARCHIVE_URL
 from phcol.doe.ncr_client import DoeNcrClient
+from phcol.doe.ncr_pdf import parse_ncr_report
 from phcol.pipeline.doe import DATASET, ingest, ingest_range, replay
 from phcol.pipeline.landing import read_landed
 from phcol.pipeline.storage import FilesystemRawStorage
@@ -21,6 +23,7 @@ from phcol.pipeline.storage import FilesystemRawStorage
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "doe"
 MONTH = "2026-08"
 REPORT_URL = "https://prod-cms.doe.gov.ph/documents/d/guest/ncr-price-monitoring-07282026-pdf"
+OLDER_REPORT_URL = "https://prod-cms.doe.gov.ph/documents/d/guest/ncr-price-monitoring-12032020-pdf"
 ARCHIVE = (
     f"<html><table><tr><td><strong>2026</strong></td><td>August"
     f"<a href='{REPORT_URL}'>July 28 to August 3</a></td></tr></table></html>"
@@ -95,7 +98,14 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
         (replayed.run_id, "replay", "succeeded", first.run_id),
     ]
     assert payloads == [("archive.html", "listing"), (report_name, "data")] * 2
-    assert doe_tables == ("raw.doe_ncr_observation_version", 0)
+    assert doe_tables == ("raw.doe_ncr_observation_version", 84)
+    with psycopg.connect(migrated_db) as conn:
+        run_observation_counts = conn.execute(
+            "SELECT first_seen_run_id, last_seen_run_id, count(*)"
+            " FROM raw.doe_ncr_observation_version"
+            " GROUP BY first_seen_run_id, last_seen_run_id"
+        ).fetchall()
+    assert run_observation_counts == [(first.run_id, replayed.run_id, 84)]
     storage_events = [
         record
         for record in caplog.records
@@ -106,6 +116,84 @@ def test_ingest_lands_report_bytes_and_replay_uses_no_http(
         ("read", str(first.run_id)),
         ("read", str(replayed.run_id)),
     ]
+
+
+def test_bounded_ingest_loads_each_selected_report_without_filling_gaps(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    archive = (
+        "<html><table>"
+        "<tr><td><strong>2020</strong></td><td>December"
+        f"<a href='{OLDER_REPORT_URL}'>December 3</a></td></tr>"
+        "<tr><td><strong>2026</strong></td><td>July"
+        f"<a href='{REPORT_URL}'>July 28 to August 3</a></td></tr>"
+        "</table></html>"
+    ).encode()
+    request_urls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        request_urls.append(str(request.url))
+        if str(request.url) == ARCHIVE_URL:
+            return httpx.Response(200, headers={"Content-Type": "text/html"}, content=archive)
+        if str(request.url) == OLDER_REPORT_URL:
+            pdf = (FIXTURES / "ncr-2020-12-03.pdf").read_bytes()
+        else:
+            assert str(request.url) == REPORT_URL
+            pdf = (FIXTURES / "ncr-2026-07-28.pdf").read_bytes()
+        return httpx.Response(200, headers={"Content-Type": "application/pdf"}, content=pdf)
+
+    storage = FilesystemRawStorage(tmp_path)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        result = ingest_range(
+            start_month="2020-12",
+            end_month="2026-08",
+            database_url=migrated_db,
+            storage=storage,
+            http=DoeNcrClient(http, sleep=lambda _seconds: None),
+        )
+
+    manifest, _landed = read_landed(storage, result.landing_uri)
+    assert result.status == "succeeded"
+    assert result.reports_landed == 2
+    assert request_urls == [ARCHIVE_URL, OLDER_REPORT_URL, REPORT_URL]
+    assert manifest["uncovered_periods"]
+    with psycopg.connect(migrated_db) as conn:
+        row = conn.execute(
+            "SELECT count(*), count(DISTINCT report_period_start),"
+            " min(report_period_start), max(report_period_start)"
+            " FROM raw.doe_ncr_observation_version"
+        ).fetchone()
+    assert row == (140, 2, date(2020, 12, 3), date(2026, 7, 28))
+
+
+def test_http_source_failure_fails_run_without_payload_or_observation_rows(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if str(request.url) == ARCHIVE_URL:
+            return httpx.Response(200, headers={"Content-Type": "text/html"}, content=ARCHIVE)
+        return httpx.Response(404, content=b"not found")
+
+    storage = FilesystemRawStorage(tmp_path)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        client = DoeNcrClient(http, sleep=lambda _seconds: None)
+        with pytest.raises(SourceRejected, match="HTTP 404"):
+            ingest(month=MONTH, database_url=migrated_db, storage=storage, http=client)
+
+    assert requests == [ARCHIVE_URL, REPORT_URL]
+    with psycopg.connect(migrated_db) as conn:
+        run = conn.execute(
+            "SELECT status, error_class,"
+            " (SELECT count(*) FROM raw.source_payload p WHERE p.run_id = r.run_id),"
+            " (SELECT count(*) FROM raw.doe_ncr_observation_version)"
+            " FROM raw.ingestion_run r WHERE r.dataset = %s",
+            (DATASET,),
+        ).fetchone()
+    assert run == ("failed", "source_rejected", 0, 0)
+    assert not tuple(tmp_path.rglob("manifest.json"))
 
 
 def test_failed_pdf_validation_keeps_failed_run_without_payload_rows(
@@ -161,6 +249,56 @@ def test_archive_with_no_selected_report_fails_without_a_success_manifest(
             (DATASET,),
         ).fetchone()
     assert run == ("failed", MONTH, MONTH)
+    assert not tuple(tmp_path.rglob("manifest.json"))
+
+
+def test_archive_url_conflict_outside_requested_range_fails_capture_before_pdf_fetch(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    conflicted_archive = (
+        "<html><table><tr><td><strong>2026</strong></td><td>"
+        f"<a href='{REPORT_URL}'>December 31, 2025 to January 6, 2026</a>"
+        f"<a href='{REPORT_URL}'>January 7 to 13</a>"
+        "</td></tr></table></html>"
+    ).encode()
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        assert str(request.url) == ARCHIVE_URL
+        with psycopg.connect(migrated_db) as conn:
+            run = conn.execute(
+                "SELECT status FROM raw.ingestion_run WHERE dataset = %s",
+                (DATASET,),
+            ).fetchone()
+        assert run == ("running",)
+        return httpx.Response(
+            200, headers={"Content-Type": "text/html"}, content=conflicted_archive
+        )
+
+    storage = FilesystemRawStorage(tmp_path)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        client = DoeNcrClient(http, sleep=lambda _seconds: None)
+        with pytest.raises(ContractViolation, match="repeats a report link"):
+            ingest(
+                month="2025-12",
+                database_url=migrated_db,
+                storage=storage,
+                http=client,
+            )
+
+    assert requests == [ARCHIVE_URL]
+    with psycopg.connect(migrated_db) as conn:
+        run_state = conn.execute(
+            "SELECT r.status,"
+            " (SELECT count(*) FROM raw.source_payload p WHERE p.run_id = r.run_id),"
+            " (SELECT count(*) FROM raw.doe_ncr_observation_version)"
+            " FROM raw.ingestion_run r WHERE r.dataset = %s",
+            (DATASET,),
+        ).fetchone()
+    assert run_state is not None
+    status, payload_count, observation_count = run_state
+    assert (status, payload_count, observation_count) == ("failed", 0, 0)
     assert not tuple(tmp_path.rglob("manifest.json"))
 
 
@@ -242,10 +380,17 @@ def test_overlapping_range_backfills_keep_stable_payload_identity_and_record_has
             ).fetchone()
             for result in (first, second, third)
         ]
+        version_state = conn.execute(
+            "SELECT count(*), count(*) FILTER (WHERE superseded_by_run_id IS NULL),"
+            " count(*) FILTER (WHERE last_seen_run_id = %s)"
+            " FROM raw.doe_ncr_observation_version",
+            (third.run_id,),
+        ).fetchone()
 
     assert [filename for filename, _sha in versions] == [first_name] * 3
     assert versions[0][1] == versions[1][1]
     assert versions[2][1] != versions[1][1]
+    assert version_state == (84, 84, 84)
 
 
 def test_payload_metadata_and_success_state_roll_back_together_on_database_error(
@@ -274,17 +419,22 @@ def test_payload_metadata_and_success_state_roll_back_together_on_database_error
             landing_uri="file:///raw/run",
             payloads=[payload],
             requests_made=-1,
+            reports=(parse_ncr_report((FIXTURES / "ncr-2026-07-28.pdf").read_bytes()),),
         )
 
     with psycopg.connect(migrated_db) as conn:
         payload_count = conn.execute(
             "SELECT count(*) FROM raw.source_payload WHERE run_id = %s", (run_id,)
         ).fetchone()[0]
+        observation_count = conn.execute(
+            "SELECT count(*) FROM raw.doe_ncr_observation_version"
+        ).fetchone()[0]
         run_status = conn.execute(
             "SELECT status FROM raw.ingestion_run WHERE run_id = %s", (run_id,)
         ).fetchone()[0]
 
     assert payload_count == 0
+    assert observation_count == 0
     assert run_status == "running"
 
 

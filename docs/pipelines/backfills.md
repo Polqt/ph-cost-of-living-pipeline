@@ -33,6 +33,19 @@ scheduled PSA CPI pipeline, operators submit a range as one ordinary manual Airf
 - **Pacing:** ≤ 1 request/s, far under the advertised 30 per 10 s. No concurrency.
 - Because incremental runs are full scoped snapshots (see [incremental-loading](incremental-loading.md#psa-cpi)), a full-range backfill and a scheduled run are the **same call** with different bounds.
 
+## DOE NCR fuel prices
+
+- `--month YYYY-MM` or `--start YYYY-MM --end YYYY-MM` selects actual DOE NCR reports whose stated
+  periods overlap the inclusive whole-month bounds. The manifest records uncovered calendar ranges;
+  the pipeline does not synthesize weekly reports or observations.
+- Each verified report is loaded by the same DOE versioned loader. Repeating an unchanged range adds
+  no duplicate versions; a changed `COMMON PRICE` value or availability state creates a new version.
+- Offline `phcol replay --run-uri <file:// or s3:// URI>` reuses the verified landing and loader
+  without a source request.
+- DOE archive URL/date-label conflicts are checked against the full listing before applying the
+  requested bounds. A conflict anywhere fails the run. The captured 2026-10-01 snapshot has known
+  conflicts, so it cannot currently be used for any range until the official listing is corrected.
+
 Replay uses `phcol replay --run-uri <file:// or s3:// URI>` to load a complete, checksum-valid
 landing without HTTP. The legacy `--run-dir <path>` option remains an alias for local filesystem
 runs. It creates a new `mode=replay` run and records the source run ID. Replay rebuilds a database;

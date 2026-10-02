@@ -80,9 +80,9 @@ quarantine event. Equal numeric values with different decimal formatting remain 
 values or status create a new version, including A→B→A. PostgreSQL enforces one current version per
 business key and one version per key per first-seen run.
 
-Ticket 02 implements the DOE-specific migration and transactional loader. The existing M4A capture
-path remains raw-only until Ticket 03 connects it to this loader; the table is not populated by that
-capture path yet.
+Ticket 02 implements the DOE-specific migration and transactional loader. Ticket 03 connects both
+bounded ingestion and offline replay to that loader; validated payload metadata, observation
+versions, and successful run status commit in one transaction.
 
 Any new PDF vintage must be captured as an unmodified fixture and pass an explicit contract review
 before it is considered supported. Do not add OCR or browser automation to work around layout drift.
@@ -92,10 +92,12 @@ before it is considered supported. Do not add OCR or browser automation to work 
 The operator-triggered `doe_ncr_retail_pump_prices` path captures one month or an inclusive bounded
 month range from the official NCR archive. It retains the exact archive response and selected report
 PDFs in the existing manifest-last raw landing, validates the archive-selected periods against the
-parsed PDF periods, and records run and source-payload metadata in PostgreSQL. Archive gaps are
-recorded from the actual report-period intervals; the pipeline does not synthesize reports or
-observations. Conflicting archive labels for the same URL fail the range rather than being silently
-deduplicated. Historical PDF layout coverage has not been verified across every listed vintage.
+parsed PDF periods, and loads the verified reports into the versioned observation table. Archive gaps
+are recorded from the actual report-period intervals; the pipeline does not synthesize reports or
+observations. Duplicate URLs anywhere in the archive snapshot fail before range selection. The
+2026-10-01 captured fixture contains three repeated URLs with conflicting labels, so that snapshot
+cannot be ingested for any range. Historical PDF layout coverage has not been verified across every
+listed vintage.
 
 PDF payload filenames use a stable 64-bit SHA-256 prefix of the archive URL, distinct from the full
 payload SHA-256 of the downloaded bytes. This permits report-document hash comparison across
@@ -108,9 +110,8 @@ routine reconciliation cadence or validator strategy. HTTP behavior is tested wi
 Requests use HTTPS only and accept `doe.gov.ph` subdomains plus the one CloudFront hostname observed
 on the DOE archive page. Redirects are revalidated before they are followed.
 
-This was a raw-capture milestone only. Replay revalidates the manifest, archive links, PDFs, hashes,
-and report periods without contacting DOE. PostgreSQL contains the capture run and payload locators;
-it does not contain DOE numeric observations. Raw document byte changes can be compared by stable
-archive-link filename, but that does not establish which parsed observation changed. Preserve the
-`COMMON PRICE` label and value without claiming or computing its selection method. Ticket 02 adds
-the versioned table and loader; Ticket 03 connects that loader to capture and replay.
+The ingestion and replay paths validate the manifest, archive links, PDFs, hashes, and report periods
+without contacting DOE during replay. PostgreSQL stores capture metadata and versioned DOE numeric
+observations. Raw document byte changes can be compared by stable archive-link filename, while the
+observation business key determines whether parsed values changed. Preserve the `COMMON PRICE` label
+and value without claiming or computing its selection method.

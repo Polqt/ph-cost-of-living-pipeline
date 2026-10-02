@@ -1,11 +1,13 @@
-"""Transactional run and payload metadata writes for DOE raw-only captures."""
+"""Transactional run, payload, and DOE observation writes for validated captures."""
 
 from collections.abc import Sequence
 from uuid import UUID
 
 from phcol.core.errors import PipelineError
 from phcol.db.connection import connect
+from phcol.db.doe_load import DoeLoadCounts, write_observations
 from phcol.db.payloads import PayloadRow
+from phcol.doe.ncr_pdf import NcrReport
 
 
 def complete_capture(
@@ -18,10 +20,11 @@ def complete_capture(
     resolved_years: Sequence[int],
     landing_uri: str,
     payloads: Sequence[PayloadRow],
+    reports: Sequence[NcrReport],
     requests_made: int,
     replay_of_run_id: UUID | None = None,
-) -> None:
-    """Atomically record raw payload references and mark a validated capture successful."""
+) -> DoeLoadCounts:
+    """Atomically write payloads and observations, then mark the capture successful."""
     if not payloads:
         raise ValueError("a successful DOE capture must reference at least one payload")
     mode = "replay" if replay_of_run_id is not None else "ingest"
@@ -45,6 +48,7 @@ def complete_capture(
                     for payload in payloads
                 ],
             )
+        counts = write_observations(conn, run_id=run_id, reports=reports)
         marked = conn.execute(
             "UPDATE raw.ingestion_run SET status = 'succeeded', finished_at = now(),"
             " replay_of_run_id = %s, requested_start = %s, requested_end = %s,"
@@ -64,3 +68,4 @@ def complete_capture(
         )
         if marked.rowcount != 1:
             raise PipelineError(f"run {run_id} is not a running DOE {mode} run")
+    return counts

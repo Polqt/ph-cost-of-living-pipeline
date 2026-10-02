@@ -97,7 +97,7 @@ A `200` with an HTML error page is a validation failure, not a success.
 - `replay_of_run_id` records the source run ID without a local foreign key because the original
   run may belong to the database being rebuilt.
 
-### DOE NCR raw capture
+### DOE NCR ingestion
 
 DOE currently uses a source-specific raw capture flow. Run one month with `--month`, or request an
 inclusive bounded month range with `--start` and `--end`:
@@ -113,6 +113,11 @@ months. Bounds are inclusive whole months. Reports are not inferred from a weekl
 manifest lists only actual archive links and records calendar intervals not covered by those report
 periods. A range with no matching reports fails instead of becoming a silent successful empty run.
 
+The archive is checked for repeated report URLs across the full listing before the requested range is
+selected. Any URL repeated with duplicate or conflicting labels fails closed, including when only one
+of those labels overlaps the requested range. The captured 2026-10-01 archive fixture contains this
+condition, so ranges against that snapshot fail until DOE's listing no longer has the conflict.
+
 Each PDF filename is derived from a SHA-256 prefix of its archive URL, so overlapping backfills can
 compare `raw.source_payload.file_name` and payload hashes for the same link. The payload SHA-256
 remains document-byte identity; it is not a business observation key. Manifests retain the full
@@ -121,9 +126,13 @@ duration, and the number of reports carrying ETag and Last-Modified headers. The
 describe that capture only; one run does not establish a stable revision cadence or justify a
 latest-report watermark. Do not use HTTP validators as business identity.
 
-Each PDF is validated using the supported NCR parser, but parsed prices are not persisted. Payload
-metadata and run success commit together only after the complete landing is verified. Invalid source
-responses, mismatched periods, or incomplete landings fail the run. There is no live DOE call in CI.
+Each PDF is parsed again from the checksum-verified landing. Parsed observations, source-payload
+metadata, and successful run state commit in one PostgreSQL transaction after the complete landing
+validates. A parser, database, or run-state failure rolls all three back; the failure update records
+the run as failed when PostgreSQL is available. Versioning uses the DOE observation business key
+documented in [doe.md](../data/sources/doe.md): equal values update `last_seen_run_id`, while changed
+values or availability status create a new version. Range gaps remain metadata only; no observations
+are invented for uncovered dates. There is no live DOE call in CI.
 
 Replay takes the recorded landing URI and makes no DOE request:
 
@@ -132,6 +141,6 @@ uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-u
 ```
 
 DOE replay rechecks the archive-to-PDF link set, report periods, and landing SHA-256 values before
-recording a replay run. Both older one-month manifests and new bounded-range manifests replay
-offline. This M4A slice stores only raw report bytes and their run/payload metadata. It does not
-persist or label numeric prices; see [DOE source evidence](../data/sources/doe.md).
+loading through the same versioned observation path. Both older one-month manifests and new
+bounded-range manifests replay offline. Replaying an unchanged capture creates no duplicate current
+observations and updates their `last_seen_run_id`; replay never contacts DOE.
