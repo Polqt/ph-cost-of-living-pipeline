@@ -122,3 +122,18 @@ suite exercises parser fixtures, mocked HTTP, PostgreSQL versioning, and filesys
 calling DOE or AWS. Real S3-compatible replay against AIStor runs in a separate licensed service job
 only when its CI license secret is available; the job is shown as skipped otherwise. See [DOE operating and verification steps](../../runbooks/operations.md#doe-ncr-ingestion-and-replay)
 and the [backfill/replay runbook](../../runbooks/backfill.md#doe-ncr-offline-replay).
+
+## M4C analytical models
+
+dbt exposes `raw.doe_ncr_observation_version` through the `stg_doe_ncr__observations` view, which
+selects rows where `superseded_by_run_id IS NULL`. The `fct_doe_ncr_reported_prices` mart is a
+full-rebuild table with grain report-period start/end × DOE locality label × DOE product/grade label
+× measure label. It includes both singleton as-of periods and multi-day intervals. Labels, unit,
+availability status, source token, observation version ID, and first/last-seen run lineage are
+preserved. `COMMON PRICE` remains non-additive with an unknown selection/calculation method;
+unavailable rows remain present with a NULL price. Missing reports are not synthesized and prices
+are not carried forward. A successful full dbt build picks up accepted raw revisions.
+
+Run `uv run --env-file .env dbt build --project-dir dbt --profiles-dir dbt --target dev` to build
+the models locally, then inspect `commands/heidisql/16-doe-reported-price-fact.sql` in HeidiSQL.
+Do not interpret this report-period model as a monthly series or join it to PSA geography or CPI.
