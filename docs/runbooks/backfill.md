@@ -83,6 +83,34 @@ Use the URI from `raw.ingestion_run.landing_uri` for successful loads. Replay ma
 `mode=replay` run and does not rewind newer observations. Do not replay an incomplete landing; use
 the [failure runbook](pipeline-failure.md) to inspect and recover it.
 
+## DOE NCR offline replay
+
+Find a successful DOE ingest and copy its complete landing URI:
+
+```sql
+SELECT run_id, started_at, landing_uri
+FROM raw.ingestion_run
+WHERE dataset = 'doe_ncr_retail_pump_prices'
+  AND mode = 'ingest'
+  AND status = 'succeeded'
+ORDER BY started_at DESC
+LIMIT 10;
+```
+
+Replay that immutable landing without contacting DOE:
+
+```powershell
+uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-uri "<landing_uri>"
+```
+
+The command supports filesystem and configured S3-compatible (`s3://`) landings. It verifies the
+manifest, archive-to-PDF mapping, report periods, sizes, and SHA-256 hashes, then uses the same DOE
+parser and transactional version loader as ingestion. An unchanged replay updates `last_seen_run_id`
+without creating a new observation version. A landing older than a newer successful DOE load fails
+with `invalid_request`; when rebuilding an empty database, replay ingests oldest-first. Inspect the
+replay status, parent run, and payload/version activity with HeidiSQL query
+`13-doe-replay-lineage.sql`.
+
 ## Escalate / stop if
 
 - Bounds are invalid or outside the supported PSA scope; correct them before retrying.

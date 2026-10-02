@@ -143,4 +143,6 @@ uv run --env-file .env phcol replay --dataset doe_ncr_retail_pump_prices --run-u
 DOE replay rechecks the archive-to-PDF link set, report periods, and landing SHA-256 values before
 loading through the same versioned observation path. Both older one-month manifests and new
 bounded-range manifests replay offline. Replaying an unchanged capture creates no duplicate current
-observations and updates their `last_seen_run_id`; replay never contacts DOE.
+observations and updates their `last_seen_run_id`; replay never contacts DOE. A DOE landing whose
+payloads predate a newer successful DOE load is refused as `invalid_request` before payload metadata
+or observations commit. Replay source snapshots oldest-first when rebuilding an empty database.

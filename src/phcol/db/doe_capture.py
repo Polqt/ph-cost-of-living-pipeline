@@ -1,9 +1,12 @@
 """Transactional run, payload, and DOE observation writes for validated captures."""
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
-from phcol.core.errors import PipelineError
+import psycopg
+
+from phcol.core.errors import InvalidRequest, PipelineError
 from phcol.db.connection import connect
 from phcol.db.doe_load import DoeLoadCounts, write_observations
 from phcol.db.payloads import PayloadRow
@@ -29,6 +32,9 @@ def complete_capture(
         raise ValueError("a successful DOE capture must reference at least one payload")
     mode = "replay" if replay_of_run_id is not None else "ingest"
     with connect(database_url) as conn, conn.transaction():
+        if replay_of_run_id is not None:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('doe.ncr_retail_pump_prices'))")
+            _refuse_rewind(conn, dataset, payloads)
         with conn.cursor() as cursor:
             cursor.executemany(
                 "INSERT INTO raw.source_payload"
@@ -69,3 +75,24 @@ def complete_capture(
         if marked.rowcount != 1:
             raise PipelineError(f"run {run_id} is not a running DOE {mode} run")
     return counts
+
+
+def _refuse_rewind(
+    conn: psycopg.Connection[Any], dataset: str, payloads: Sequence[PayloadRow]
+) -> None:
+    fetched = [payload.fetched_at for payload in payloads if payload.fetched_at is not None]
+    if not fetched:
+        return
+    row = conn.execute(
+        "SELECT max(p.fetched_at) FROM raw.source_payload AS p"
+        " JOIN raw.ingestion_run AS r USING (run_id)"
+        " WHERE r.dataset = %s AND r.status = 'succeeded'",
+        (dataset,),
+    ).fetchone()
+    newest = row[0] if row else None
+    landing_fetched = max(fetched)
+    if newest is not None and newest > landing_fetched:
+        raise InvalidRequest(
+            f"DOE landing fetched {landing_fetched.isoformat()} is older than loaded data fetched"
+            f" {newest.isoformat()}; replaying it would rewind newer observations"
+        )

@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -9,15 +9,23 @@ import psycopg
 import pytest
 from psycopg.errors import CheckViolation
 
-from phcol.core.errors import ContractViolation, LandingError, SourceRejected
+from phcol.core.errors import (
+    ContractViolation,
+    InvalidRequest,
+    LandingError,
+    LandingIncomplete,
+    LandingIntegrityError,
+    SourceRejected,
+)
 from phcol.core.logs import configure_logging
 from phcol.db import doe_capture, load
 from phcol.db.payloads import PayloadRow
-from phcol.doe.ncr_archive import ARCHIVE_URL
+from phcol.doe import SOURCE
+from phcol.doe.ncr_archive import ARCHIVE_URL, NcrReportLink
 from phcol.doe.ncr_client import DoeNcrClient
 from phcol.doe.ncr_pdf import parse_ncr_report
-from phcol.pipeline.doe import DATASET, ingest, ingest_range, replay
-from phcol.pipeline.landing import read_landed
+from phcol.pipeline.doe import DATASET, DoeRunResult, ingest, ingest_range, replay
+from phcol.pipeline.landing import RunLanding, read_landed
 from phcol.pipeline.storage import FilesystemRawStorage
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "doe"
@@ -194,6 +202,179 @@ def test_http_source_failure_fails_run_without_payload_or_observation_rows(
         ).fetchone()
     assert run == ("failed", "source_rejected", 0, 0)
     assert not tuple(tmp_path.rglob("manifest.json"))
+
+
+@pytest.mark.parametrize(
+    ("damage", "error_type", "error_class"),
+    [
+        ("missing", LandingIncomplete, "landing_incomplete"),
+        ("corrupt", LandingIntegrityError, "landing_integrity_error"),
+    ],
+)
+def test_replay_rejects_missing_or_corrupt_pdf_without_loading(
+    migrated_db: str,
+    tmp_path: Path,
+    damage: str,
+    error_type: type[Exception],
+    error_class: str,
+) -> None:
+    pdf = (FIXTURES / "ncr-2026-07-28.pdf").read_bytes()
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == ARCHIVE_URL:
+            return httpx.Response(200, headers={"Content-Type": "text/html"}, content=ARCHIVE)
+        return httpx.Response(200, headers={"Content-Type": "application/pdf"}, content=pdf)
+
+    storage = FilesystemRawStorage(tmp_path)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        captured = ingest(
+            month=MONTH,
+            database_url=migrated_db,
+            storage=storage,
+            http=DoeNcrClient(http, sleep=lambda _seconds: None),
+        )
+
+    manifest, _landed = read_landed(storage, captured.landing_uri)
+    report_path = Path.from_uri(captured.landing_uri) / manifest["reports"][0]["name"]
+    if damage == "missing":
+        report_path.unlink()
+    else:
+        report_path.write_bytes(b"corrupt replacement bytes")
+
+    with pytest.raises(error_type):
+        replay(captured.landing_uri, database_url=migrated_db, storage=storage)
+
+    with psycopg.connect(migrated_db) as conn:
+        run = conn.execute(
+            "SELECT r.status, r.error_class,"
+            " (SELECT count(*) FROM raw.source_payload p WHERE p.run_id = r.run_id),"
+            " (SELECT count(*) FROM raw.doe_ncr_observation_version)"
+            " FROM raw.ingestion_run r WHERE r.mode = 'replay'",
+        ).fetchone()
+    assert run == ("failed", error_class, 0, 84)
+
+
+def test_replay_rejects_complete_landing_with_unsupported_pdf_layout(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    storage = FilesystemRawStorage(tmp_path)
+    run_uri = storage.new_run_uri(SOURCE, DATASET, uuid4(), datetime.now(UTC))
+    link = NcrReportLink(
+        "July 28 to August 3",
+        REPORT_URL,
+        date(2026, 7, 28),
+        date(2026, 8, 3),
+    )
+    landing = RunLanding.create(storage, run_uri)
+
+    def response_metadata(url: str, content_type: str) -> dict[str, object]:
+        return {
+            "status": 200,
+            "headers": {"content-type": content_type},
+            "fetched_at": datetime.now(UTC).isoformat(),
+            "elapsed_s": 0.01,
+            "requested_url": url,
+            "final_url": url,
+        }
+
+    landing.write(
+        "archive.html",
+        "listing",
+        ARCHIVE,
+        response_metadata(ARCHIVE_URL, "text/html"),
+    )
+    landing.write(
+        link.object_name,
+        "data",
+        b"%PDF-valid-signature-but-unsupported-layout",
+        response_metadata(REPORT_URL, "application/pdf"),
+    )
+    landing.write_manifest(
+        run_id=uuid4(),
+        source=SOURCE,
+        dataset=DATASET,
+        requested_start=MONTH,
+        requested_end=MONTH,
+        resolved_years=[2026],
+        report_month=MONTH,
+        reports=[
+            {
+                "name": link.object_name,
+                "label": link.label,
+                "url": link.url,
+                "period_start": link.period_start.isoformat(),
+                "period_end": link.period_end.isoformat(),
+            }
+        ],
+        requests_made=2,
+    )
+
+    with pytest.raises(ContractViolation, match="cannot be read"):
+        replay(run_uri, database_url=migrated_db, storage=storage)
+
+    with psycopg.connect(migrated_db) as conn:
+        replay_run = conn.execute(
+            "SELECT status, error_class FROM raw.ingestion_run WHERE mode = 'replay'"
+        ).fetchone()
+        payload_count = conn.execute("SELECT count(*) FROM raw.source_payload").fetchone()
+        observation_count = conn.execute(
+            "SELECT count(*) FROM raw.doe_ncr_observation_version"
+        ).fetchone()
+    assert replay_run == ("failed", "contract_violation")
+    assert payload_count == (0,)
+    assert observation_count == (0,)
+
+
+def test_replay_rejects_older_capture_after_newer_doe_load(
+    migrated_db: str, tmp_path: Path
+) -> None:
+    pdf = (FIXTURES / "ncr-2026-07-28.pdf").read_bytes()
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == ARCHIVE_URL:
+            return httpx.Response(200, headers={"Content-Type": "text/html"}, content=ARCHIVE)
+        return httpx.Response(200, headers={"Content-Type": "application/pdf"}, content=pdf)
+
+    storage = FilesystemRawStorage(tmp_path)
+
+    def capture() -> DoeRunResult:
+        with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+            return ingest(
+                month=MONTH,
+                database_url=migrated_db,
+                storage=storage,
+                http=DoeNcrClient(http, sleep=lambda _seconds: None),
+            )
+
+    first = capture()
+    second = capture()
+    with pytest.raises(InvalidRequest, match="older than loaded data"):
+        replay(first.landing_uri, database_url=migrated_db, storage=storage)
+
+    with psycopg.connect(migrated_db) as conn:
+        runs = conn.execute(
+            "SELECT mode, status, error_class FROM raw.ingestion_run"
+            " WHERE dataset = %s ORDER BY started_at",
+            (DATASET,),
+        ).fetchall()
+        failed_replay_payloads = conn.execute(
+            "SELECT count(*) FROM raw.source_payload p"
+            " JOIN raw.ingestion_run r USING (run_id)"
+            " WHERE r.dataset = %s AND r.mode = 'replay' AND r.status = 'failed'",
+            (DATASET,),
+        ).fetchone()
+        last_seen = conn.execute(
+            "SELECT count(*) FROM raw.doe_ncr_observation_version"
+            " WHERE last_seen_run_id = %s AND superseded_by_run_id IS NULL",
+            (second.run_id,),
+        ).fetchone()
+    assert runs == [
+        ("ingest", "succeeded", None),
+        ("ingest", "succeeded", None),
+        ("replay", "failed", "invalid_request"),
+    ]
+    assert failed_replay_payloads == (0,)
+    assert last_seen == (84,)
 
 
 def test_failed_pdf_validation_keeps_failed_run_without_payload_rows(

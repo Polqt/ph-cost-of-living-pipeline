@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import httpx
 import psycopg
 import pytest
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
@@ -18,7 +19,13 @@ from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from phcol.core.errors import ImmutableObjectCollision, LandingError
 from phcol.core.settings import SettingsError, load_settings
 from phcol.db.migrate import migrate
+from phcol.doe import DATASET as DOE_DATASET
+from phcol.doe.ncr_archive import ARCHIVE_URL as DOE_ARCHIVE_URL
+from phcol.doe.ncr_client import DoeNcrClient
+from phcol.pipeline.doe import ingest as ingest_doe
+from phcol.pipeline.doe import replay as replay_doe
 from phcol.pipeline.ingest import replay
+from phcol.pipeline.landing import read_landed
 from phcol.pipeline.storage import S3RawStorage, parse_s3_uri, run_key, s3_uri
 from tests.support.fake_pxweb import FakePxWeb
 from tests.support.pipeline import SCOPE_2026, run_ingest, scalar
@@ -214,6 +221,78 @@ def test_aistor_ingest_and_replay_round_trip_with_postgres(
     finally:
         manifest = json.loads(storage.read(result.landing_uri, "manifest.json"))
         _, prefix = parse_s3_uri(result.landing_uri)
+        for entry in [*manifest["files"], {"name": "manifest.json"}]:
+            storage.client.delete_object(
+                Bucket=storage.bucket,
+                Key=f"{prefix}/{entry['name']}",
+            )
+
+
+def test_aistor_doe_ingest_and_replay_round_trip_with_postgres(
+    local_s3_run: tuple[S3RawStorage, str],
+    migrated_db: str,
+) -> None:
+    storage, _unused_run_uri = local_s3_run
+    report_url = (
+        "https://prod-cms.doe.gov.ph/documents/d/guest/"
+        "ncr-price-monitoring-07282026-pdf"
+    )
+    archive = (
+        "<html><table><tr><td><strong>2026</strong></td><td>August"
+        f"<a href='{report_url}'>July 28 to August 3</a>"
+        "</td></tr></table></html>"
+    ).encode()
+    report = (
+        Path(__file__).parents[1] / "fixtures" / "doe" / "ncr-2026-07-28.pdf"
+    ).read_bytes()
+    requests: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if str(request.url) == DOE_ARCHIVE_URL:
+            return httpx.Response(200, headers={"Content-Type": "text/html"}, content=archive)
+        assert str(request.url) == report_url
+        return httpx.Response(200, headers={"Content-Type": "application/pdf"}, content=report)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        captured = ingest_doe(
+            month="2026-08",
+            database_url=migrated_db,
+            storage=storage,
+            http=DoeNcrClient(http, sleep=lambda _seconds: None),
+        )
+    assert captured.landing_uri.startswith(f"s3://{storage.bucket}/source=doe/")
+
+    try:
+        replayed = replay_doe(captured.landing_uri, database_url=migrated_db, storage=storage)
+        assert replayed.status == "succeeded"
+        assert replayed.landing_uri == captured.landing_uri
+        assert requests == [DOE_ARCHIVE_URL, report_url]
+
+        with psycopg.connect(migrated_db) as conn:
+            run_rows = conn.execute(
+                "SELECT mode, status, replay_of_run_id"
+                " FROM raw.ingestion_run WHERE dataset = %s ORDER BY started_at, mode",
+                (DOE_DATASET,),
+            ).fetchall()
+            observation_state = conn.execute(
+                "SELECT count(*), count(*) FILTER (WHERE last_seen_run_id = %s)"
+                " FROM raw.doe_ncr_observation_version",
+                (replayed.run_id,),
+            ).fetchone()
+            payload_count = conn.execute(
+                "SELECT count(*) FROM raw.source_payload WHERE run_id = %s",
+                (replayed.run_id,),
+            ).fetchone()
+        assert run_rows == [
+            ("ingest", "succeeded", None),
+            ("replay", "succeeded", captured.run_id),
+        ]
+        assert observation_state == (84, 84)
+        assert payload_count == (2,)
+    finally:
+        manifest, _landed = read_landed(storage, captured.landing_uri)
+        _, prefix = parse_s3_uri(captured.landing_uri)
         for entry in [*manifest["files"], {"name": "manifest.json"}]:
             storage.client.delete_object(
                 Bucket=storage.bucket,

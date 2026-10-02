@@ -71,8 +71,10 @@ the license file.
    ```
 
 7. To verify S3 create-only writes, checksum enforcement, identical retries, collisions, and
-   ingestion/replay with PostgreSQL against local AIStor, opt in explicitly. The tests use settings
-   from `.env`, require `PHCOL_TEST_DATABASE_URL`, and reject non-loopback endpoints:
+   ingestion/replay with PostgreSQL against local AIStor, opt in explicitly. Coverage includes the
+   DOE NCR path using mocked DOE responses and actual AIStor objects; replay makes no DOE request.
+   The tests use settings from `.env`, require `PHCOL_TEST_DATABASE_URL`, and reject non-loopback
+   endpoints:
 
    ```powershell
    $env:PHCOL_TEST_S3 = "1"

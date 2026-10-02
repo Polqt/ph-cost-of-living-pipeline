@@ -87,7 +87,7 @@ versions, and successful run status commit in one transaction.
 Any new PDF vintage must be captured as an unmodified fixture and pass an explicit contract review
 before it is considered supported. Do not add OCR or browser automation to work around layout drift.
 
-## Implemented M4A raw capture boundary
+## Implemented M4B ingestion and replay boundary
 
 The operator-triggered `doe_ncr_retail_pump_prices` path captures one month or an inclusive bounded
 month range from the official NCR archive. It retains the exact archive response and selected report
@@ -113,5 +113,6 @@ on the DOE archive page. Redirects are revalidated before they are followed.
 The ingestion and replay paths validate the manifest, archive links, PDFs, hashes, and report periods
 without contacting DOE during replay. PostgreSQL stores capture metadata and versioned DOE numeric
 observations. Raw document byte changes can be compared by stable archive-link filename, while the
-observation business key determines whether parsed values changed. Preserve the `COMMON PRICE` label
-and value without claiming or computing its selection method.
+observation business key determines whether parsed values changed. Replaying an older landing after a
+newer successful DOE load is rejected to avoid rewinding current observations; restore runs oldest
+first. Preserve the `COMMON PRICE` label and value without claiming or computing its selection method.
