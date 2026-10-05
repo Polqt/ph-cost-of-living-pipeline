@@ -2,8 +2,11 @@
 
 **Milestone:** M4 · **Dataset:** NCR retail pump price reports · **Investigation slice:** M4A / M4B
 
-This document records only the behavior observed in the two official NCR PDF fixtures below.
-It does not establish a production ingestion contract for other report vintages or DOE regions.
+The M4B ingestion contract below is based on the two official NCR PDF fixtures listed in
+[`tests/fixtures/doe/README.md`](../../../tests/fixtures/doe/README.md). The report-date evidence
+section also cites additional official PDFs for semantic review; those PDFs are not parser fixtures
+and do not expand the supported ingestion contract. This does not establish a production ingestion
+contract for other report vintages or DOE regions.
 DOE lists the report family on its [NCR pump prices archive](https://doe.gov.ph/data-and-prices/liquid-fuels/retail-pump-prices/ncr-pump-prices).
 
 ## VERIFIED
@@ -49,6 +52,44 @@ The sampled PDFs and cited unit evidence do not define how DOE selects or calcul
 - Stable area identifiers, geography scope outside the sampled NCR localities, and long-term label
   stability.
 - Official terms for automated retrieval, request limits, and source schema/layout guarantees.
+
+## Report-date semantics investigation (M5B qualification, Ticket 01)
+
+This section distinguishes printed DOE date labels from price-validity claims. **Report period** in
+the current raw and dbt facts means the as-of date or date interval parsed from the supported report
+heading. It is report metadata; it is not a verified daily validity interval.
+
+### VERIFIED
+
+| Official report evidence | What DOE's document states | What it does not establish |
+|---|---|---|
+| [NCR report as of December 3, 2020](https://prod-cms.doe.gov.ph/documents/d/oimb/petro_ncr_2020_dec_03-pdf) — also a supported project fixture | Heading says “as of December 03, 2020”; the report separately states monitoring December 1–2 and effectivity December 1. | It does not equate the as-of date with the monitoring window or effectivity date, nor state that the observation remains effective for every day through the as-of date. |
+| [NCR report as of January 11, 2024](https://legacy.doe.gov.ph/sites/default/files/pdf/price_watch/petro_ncr_2024-jan-09.pdf) — reviewed official PDF, not a project parser fixture | Heading says “as of January 11, 2024”; it states monitoring January 9–11 and effectivity January 9. A separate appendix reports NCR-wide product prices “for the period of Jan 9–15, 2024.” | The appendix's summary period differs from the per-city table's monitoring/effectivity dates. The PDF does not define whether per-city `COMMON PRICE` cells hold for each day of the separate summary period. |
+| [NCR report for the week of July 28–August 3, 2026](https://prod-cms.doe.gov.ph/documents/d/guest/ncr-price-monitoring-07282026-pdf) — also a supported project fixture | Main heading and separate NCR-wide summary say “for the week of July 28 - August 3, 2026”; the report separately states monitoring July 28–31. The week crosses a calendar-month boundary. | The period is explicit for the report and its separate summary, but the PDF does not say that each per-area `COMMON PRICE` is valid uniformly on all seven days or how a consumer should allocate it between July and August. |
+
+The additional 2024 report is useful evidence of date vocabulary and multiple sections, but its layout is
+outside the parser-supported contract. Capturing it as evidence does not make it safe for ingestion.
+
+### DOCUMENTED
+
+- DOE labels these artifacts as prevailing pump-price or price-monitoring reports and prints report/as-of or report-period dates alongside monitoring and, in some forms, effectivity dates.
+- A stated report period supports describing the associated artifact or summary as published for that named period. It does not, without an explicit rule, prove that each locality-level `COMMON PRICE` observation holds unchanged or applies on every calendar day in that period.
+
+### INFERRED
+
+- The as-of date, monitoring window, effectivity date, and report/summary period represent distinct date concepts. The 2020 and 2024 examples show that an as-of date can differ from both monitoring start and effectivity, and the 2024 PDF carries an additional weekly NCR-wide product summary.
+- The 2026 week overlaps July and August by printed period. Assigning the full report to either month, duplicating it into both months, or day-weighting its values would each add an analytical policy not specified by DOE.
+- The M4B `report_period_start` / `report_period_end` values should be read as the parsed report heading period: a singleton date for the supported as-of form or the named interval for the supported weekly form. They are not measurements of the underlying price's validity at daily grain.
+
+### UNKNOWN
+
+- Whether and under what rule a locality-level `COMMON PRICE` applies between monitoring dates, throughout a weekly report period, or after an effectivity date.
+- How monitoring windows, effectivity dates, report headings, and any appendix summary periods relate across DOE report vintages.
+- A defensible daily or calendar-month attribution rule, including how as-of reports, gaps, and overlapping/corrected reports should be handled.
+
+### ANALYTICAL DECISION
+
+Until DOE or an authoritative methodology explicitly establishes the applicability semantics, do not treat the parsed report interval as daily price coverage. Do not compute day-weighted/month-overlap monthly fuel prices, carry a price across dates, or select a month from the publication/as-of date as if it were a month-average price. Keep DOE report-period facts separate from monthly PSA CPI. A future descriptive selection such as “latest report by stated end date” would need that exact label and visible coverage limitations; it would not be a monthly DOE price.
 
 ## Supported parser slice
 
