@@ -52,7 +52,7 @@ services:
     command:
       - >-
         psql -v ON_ERROR_STOP=1 -AtF '|' -v marts_schema="$${DBT_SCHEMA}_marts" -v staging_schema="$${DBT_SCHEMA}_staging" -f /scripts/check-role.sql > /tmp/privileges;
-        test "$$(cat /tmp/privileges)" = 't|t|f|f|f|f|t' || { echo 'BI database role permission check failed'; cat /tmp/privileges; exit 1; };
+        test "$$(cat /tmp/privileges)" = 't|t|f|f|f|f|f|f|f|t' || { echo 'BI database role permission check failed'; cat /tmp/privileges; exit 1; };
         echo 'BI database role permissions verified'
     depends_on:
       bi-role-init:

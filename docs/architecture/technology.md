@@ -14,7 +14,7 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 | MinIO AIStor | CURRENT (local license and PostgreSQL-backed integration verified; hosted CI configured) | M3A |
 | Parquet | PLANNED, conditional | M3 if a consumer needs it |
 | Airflow | CURRENT (optional local PSA CPI orchestration) | M3B |
-| Metabase | PLANNED | M5 |
+| Evidence Core | CURRENT (local, pinned self-host image; read-only marts role) | M6A |
 | AWS S3 | PLANNED | M6 |
 | Snowflake | PLANNED, pending ADR | M6 |
 | Polars | PLANNED, conditional | When a dataframe workload appears |
@@ -60,11 +60,11 @@ Decisions that set long-lived direction get an [ADR](../decisions/README.md).
 - **Alternatives:** cron; GitHub Actions scheduled workflows; Dagster (asset-centric, arguably a better fit for data platforms); Prefect.
 - **Introduce:** M3B. **ADR recommended.** Details: [orchestration](../pipelines/orchestration.md).
 
-### Metabase
-- **Role:** lightweight BI over marts.
-- **Why:** open source, runs in Docker, fast to set up.
-- **Alternatives:** Superset (more powerful, heavier); Evidence (BI as code).
-- **Introduce:** M5.
+### Evidence Core
+- **Role:** local BI over the existing PSA and DOE marts, with SQL-and-Markdown pages versioned in the repository.
+- **Why:** the pinned self-host image fits the optional Docker workflow and makes page/query definitions reproducible. A dedicated PostgreSQL role reads only the configured marts schema; HTTP Basic Auth and loopback binding keep the service local.
+- **Alternatives:** Metabase offers interactive no-code authoring but its dashboard serialization workflow is limited to paid tiers; Superset brings a larger service stack than this owner-operated project needs.
+- **Introduce:** M6A. See [ADR-011](../decisions/011-local-evidence-bi.md) and [local BI guide](../../bi/README.md).
 
 ### AWS S3
 - **Role:** cloud landing zone.

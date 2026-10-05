@@ -13,6 +13,15 @@ The YoY rate is shown separately as a percentage. It compares the current CPI wi
 
 An empty chart or table means there are no observations in this mart for the selected filters. It does not imply anything about PSA publication completeness.
 
+```sql monthly_coverage
+select max(month_start_date) as latest_reference_month
+from fct_cpi_monthly
+```
+
+{% big_value data="monthly_coverage" value="max(latest_reference_month)" title="Latest PSA monthly reference month in this mart" /%}
+
+This date is the first day of the represented month. A blank card means this mart has no observations. This is coverage context, not ingestion freshness, a PSA publication date, or a completeness claim.
+
 ```sql cpi_monthly
 select
     source_table_id,

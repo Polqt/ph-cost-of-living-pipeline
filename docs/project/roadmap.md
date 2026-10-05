@@ -74,13 +74,16 @@ Later milestones stay intentionally vague until earlier ones produce real knowle
 - **M4B exit criteria (met):** fixture-supported NCR weekly reports are preserved, parsed into versioned PostgreSQL observations, and replayed offline through filesystem or S3-compatible storage. Parser, mocked HTTP, and PostgreSQL behavior run in CI without DOE/AWS calls; licensed AIStor integration is opt-in and visibly skipped when no license is available.
 - **M4 exit criteria:** fuel mart with documented grain; at least one cross-source mart answering an overview question; tests pass.
 
-## M5: BI
+## M5 / M6A: Local BI
 
-- **Objective:** make the marts consumable.
-- **Scope:** Metabase (or similar) on the marts, with a few dashboards answering [overview](overview.md#analytical-use-cases) questions.
-- **Outcome:** checking that the mart design actually serves analysis.
-- **Dependencies:** M4 (or M2 for single-source dashboards).
-- **Exit criteria:** dashboards read only from marts, never from raw or staging.
+- **Status:** complete for the approved local M6A scope. The original M5 BI work is delivered as M6A using Evidence Core.
+- **Objective:** make the trusted marts consumable through a local, reproducible BI service.
+- **Scope:** separate PSA CPI and DOE NCR pages over their existing marts; loopback-only Evidence Core with Basic Auth and a dedicated read-only PostgreSQL role.
+- **Outcome:** users can explore each source at its own grain and understand represented-period coverage without inferring operational freshness or cross-source equivalence.
+- **Dependencies:** M2A marts and M4B DOE marts. The unfinished M4 cross-source mart is not a dependency for these separate source pages.
+- **Exit criteria (met):** CI validates the pinned Evidence project and exercises rendered pages with deterministic data in real PostgreSQL; the BI role can read marts and cannot read raw/staging or persist changes.
+
+Completing local BI does not complete M4. Its conformed dimensions and cross-source marts remain in progress.
 
 ## M6: Cloud
 

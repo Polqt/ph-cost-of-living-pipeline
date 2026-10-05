@@ -11,6 +11,15 @@ Each chart point is one mart-grain observation for a source table, geography, co
 
 An empty chart or table means there are no observations in this mart for the selected filters. It does not imply anything about PSA publication completeness. An unavailable observation remains `NULL` with its status; it is never displayed as zero.
 
+```sql annual_coverage
+select max(ref_year) as latest_reference_year
+from fct_cpi_annual_average
+```
+
+{% big_value data="annual_coverage" value="max(latest_reference_year)" title="Latest PSA annual reference year in this mart" /%}
+
+A blank card means this mart has no observations. This is coverage context, not ingestion freshness, a PSA publication date, or a completeness claim.
+
 ```sql cpi_annual_average
 select
     source_table_id,

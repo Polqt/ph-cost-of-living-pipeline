@@ -14,7 +14,7 @@ timing from the [roadmap](roadmap.md).
 **SHOULD**
 - Ingest DOE fuel prices (M4).
 - Provide cross-source marts at a common time grain (M4).
-- Expose marts through a BI tool (M5).
+- Expose the separate PSA CPI and DOE NCR marts through a local BI tool with a read-only database role (M6A). Cross-source dashboards require a verified M4 model and are not part of this requirement's current implementation.
 
 **COULD**
 - Ingest PSA retail/commodity prices, if an accessible source is verified.

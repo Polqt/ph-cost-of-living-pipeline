@@ -11,6 +11,15 @@ Each row is one DOE NCR report-period observation. The original report start and
 
 `Unavailable` observations retain a blank price, their source status, and the original value token when present. Blank does not mean zero, and no prior price is carried forward. An empty result means no observations match this mart and the selected filters; it does not establish whether DOE published a report.
 
+```sql doe_coverage
+select max(report_period_end) as latest_report_period_end
+from fct_doe_ncr_reported_prices
+```
+
+{% big_value data="doe_coverage" value="max(latest_report_period_end)" title="Latest DOE report-period end in this mart" /%}
+
+A blank card means this mart has no observations. This is coverage context, not ingestion freshness, a DOE publication date, or a completeness claim.
+
 ```sql doe_ncr_prices
 select
     report_period_start,

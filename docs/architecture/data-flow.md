@@ -39,7 +39,7 @@ sequenceDiagram
 | Landing → warehouse `raw` | Parsed, contract-valid, typed as in source | Python |
 | `raw` → staging | Standardized names, types, units | dbt |
 | staging → intermediate → marts | Business meaning added | dbt |
-| marts → BI | Read only | Metabase |
+| marts → BI | Read only | Evidence Core (local M6A) |
 
 ## Transformation boundaries
 

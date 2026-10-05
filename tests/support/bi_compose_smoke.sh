@@ -55,6 +55,16 @@ if [ "$uv_is_windows" = true ]; then
 fi
 
 compose=(docker compose --env-file "$env_file" -p "$compose_project" --profile bi)
+# Assert source boundaries and coverage labels before launching the integration stack.
+grep -Fq 'PSA CPI' "$repo_root/bi/pages/index.md"
+grep -Fq 'DOE NCR' "$repo_root/bi/pages/index.md"
+grep -Fq 'different grains, measures, and units' "$repo_root/bi/pages/index.md"
+grep -Fq 'latest_reference_month' "$repo_root/bi/pages/PSA/cpi-monthly.md"
+grep -Fq 'Latest PSA monthly reference month in this mart' "$repo_root/bi/pages/PSA/cpi-monthly.md"
+grep -Fq 'latest_reference_year' "$repo_root/bi/pages/PSA/cpi-annual-average.md"
+grep -Fq 'Latest PSA annual reference year in this mart' "$repo_root/bi/pages/PSA/cpi-annual-average.md"
+grep -Fq 'latest_report_period_end' "$repo_root/bi/pages/DOE/ncr-prices.md"
+grep -Fq 'Latest DOE report-period end in this mart' "$repo_root/bi/pages/DOE/ncr-prices.md"
 "${compose[@]}" up -d --wait postgres
 "$uv_bin" run --env-file "$uv_env_file" phcol migrate
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U phcol -d phcol <<'SQL'
@@ -104,11 +114,20 @@ doe_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -
 test "$monthly_page_status" = 200
 test "$annual_page_status" = 200
 test "$doe_page_status" = 200
+monthly_page_html="$(curl --silent --user "$basic_user:$basic_password" http://127.0.0.1:3039/PSA/cpi-monthly)"
+annual_page_html="$(curl --silent --user "$basic_user:$basic_password" http://127.0.0.1:3039/PSA/cpi-annual-average)"
+doe_page_html="$(curl --silent --user "$basic_user:$basic_password" http://127.0.0.1:3039/DOE/ncr-prices)"
+grep -Fq 'Latest PSA monthly reference month in this mart' <<< "$monthly_page_html"
+grep -Fq 'Latest PSA annual reference year in this mart' <<< "$annual_page_html"
+grep -Fq 'Latest DOE report-period end in this mart' <<< "$doe_page_html"
 
 validation="$("${compose[@]}" exec -T evidence evidence validate --project /project 2>/dev/null)"
 grep -q '"valid":true' <<< "$validation"
 grep -q '"errorCount":0' <<< "$validation"
 grep -q '"warningCount":0' <<< "$validation"
+
+grep -Fq 'uv run --env-file .env dbt build --project-dir dbt --profiles-dir dbt --target dev' "$repo_root/bi/README.md"
+grep -Fq 'empty coverage card' "$repo_root/bi/README.md"
 
 monthly_page="$repo_root/bi/pages/PSA/cpi-monthly.md"
 grep -Fq '{% range_calendar' "$monthly_page"
@@ -140,9 +159,11 @@ SELECT count(*) = 0 FROM m2a_ci_marts.fct_cpi_monthly WHERE geography_name = 'CE
 SELECT count(*) = 1 FROM m2a_ci_marts.fct_cpi_annual_average WHERE geography_name = 'PHILIPPINES' AND commodity_code = '0' AND ref_year = 2025;
 SELECT count(*) = 0 FROM m2a_ci_marts.fct_cpi_annual_average WHERE geography_name = 'PHILIPPINES' AND commodity_code = '0' AND ref_year = 2023;
 SELECT cpi_value IS NULL AND value_status = 'not_available' FROM m2a_ci_marts.fct_cpi_annual_average WHERE commodity_code = '1' AND ref_year = 2025;
+SELECT coalesce(to_char(max(month_start_date), 'YYYY-MM'), 'No observations in mart') = '2026-12' FROM m2a_ci_marts.fct_cpi_monthly;
+SELECT coalesce(max(ref_year)::text, 'No observations in mart') = '2025' FROM m2a_ci_marts.fct_cpi_annual_average;
 SQL
 )"
-test "$data_assertions" = $'t\nt\nt\nt\nt\nt\nt'
+test "$data_assertions" = $'t\nt\nt\nt\nt\nt\nt\nt\nt'
 
 doe_query_result="$("${compose[@]}" run --rm --no-deps \
     -e "PGPASSWORD=$bi_password" \
@@ -154,8 +175,9 @@ SELECT count(*) = 0 FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE report_p
 SELECT common_price IS NULL AND value_status = 'not_available' AND raw_value_token = '#N/A' AND report_period_start = DATE '2026-07-28' AND report_period_end = DATE '2026-08-03' FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE area_label_raw = 'Quezon City' AND product_label_raw = 'KEROSENE';
 SELECT count(*) = 0 FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE area_label_raw = 'Cebu City';
 SELECT count(*) = 0 FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE area_label_raw = 'Taguig Cty' AND product_label_raw = 'KEROSENE';
+SELECT coalesce(to_char(max(report_period_end), 'YYYY-MM-DD'), 'No observations in mart') = '2026-08-03' FROM m2a_ci_marts.fct_doe_ncr_reported_prices;
 SQL
 )"
-test "$doe_query_result" = $'t\nt\nt\nt\nt\nt'
+test "$doe_query_result" = $'t\nt\nt\nt\nt\nt\nt'
 
 echo "BI Compose smoke passed: HTTP unauthenticated=$unauthenticated_status authenticated=$authenticated_status; PSA/DOE pages=$monthly_page_status/$annual_page_status/$doe_page_status; monthly range filter wired to 3 views; DOE report-period filters wired to 1 view; mart rows=$query_result/$doe_query_result"

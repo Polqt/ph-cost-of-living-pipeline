@@ -13,6 +13,21 @@ SELECT has_schema_privilege(current_user, :'marts_schema', 'USAGE'),
            format('%I.fct_cpi_monthly', :'marts_schema'),
            'INSERT'
        ),
+       has_table_privilege(
+           current_user,
+           format('%I.fct_cpi_monthly', :'marts_schema'),
+           'UPDATE'
+       ),
+       has_table_privilege(
+           current_user,
+           format('%I.fct_cpi_monthly', :'marts_schema'),
+           'DELETE'
+       ),
+       has_table_privilege(
+           current_user,
+           format('%I.fct_cpi_monthly', :'marts_schema'),
+           'TRUNCATE'
+       ),
        has_schema_privilege(current_user, :'marts_schema', 'CREATE'),
        NOT EXISTS (
            SELECT 1

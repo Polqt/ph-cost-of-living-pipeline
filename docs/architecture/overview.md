@@ -4,7 +4,7 @@ Status labels used across the docs:
 **CURRENT** = exists in this repo · **PLANNED** = committed direction, not built ·
 **EXPERIMENTAL** = learning lab, not part of the production path.
 
-## Current architecture (M4B DOE ingestion)
+## Current architecture (M6A local BI; M4 cross-source work remains in progress)
 
 The PSA CPI vertical slice runs from OpenSTAT through an immutable filesystem or configured S3-compatible
 landing, contract validation and versioned PostgreSQL `raw` tables, then through dbt into analytics
@@ -36,7 +36,7 @@ flowchart LR
     V --> WR[(Warehouse raw schema<br/>PostgreSQL M1 → Snowflake? M6)]
     V -. invalid .-> Q[(Quarantine)]
       WR --> DBT[dbt staging → intermediate → marts<br/>CURRENT M2A]
-    DBT --> BI[Metabase<br/>PLANNED M5]
+    DBT --> BI[Evidence Core<br/>CURRENT local M6A]
     AF[Airflow - CURRENT for PSA; BSP gated] -.triggers.-> X
     AF -.triggers.-> DBT
     L -.-> LAB[Spark / Databricks / Delta<br/>EXPERIMENTAL M7]
@@ -51,7 +51,7 @@ flowchart LR
 | PostgreSQL | Warehouse: `raw` tables, dbt-built schemas, uniqueness constraints | Storing raw bytes long-term | CURRENT (local; `raw` schema + migrations) |
 | dbt | All SQL transformation and SQL-level tests from `raw` to marts | Extraction, scheduling | CURRENT (M2A) |
 | Airflow | PSA CPI scheduling, dependencies, bounded retries, manual range triggering | Transformation logic, BSP before its ingestion boundary exists | CURRENT (optional local M3B runtime) |
-| Metabase | Read-only analysis on marts | Anything upstream of marts | PLANNED (M5) |
+| Evidence Core | Local read-only PSA and DOE analysis on marts | Anything upstream of marts; cross-source joins | CURRENT (local M6A; loopback + Basic Auth) |
 
 Pipeline-level responsibilities are split further in [pipelines/overview](../pipelines/overview.md).
 

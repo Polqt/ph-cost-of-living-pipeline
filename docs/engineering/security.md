@@ -12,7 +12,7 @@
 ## Database
 
 - Local Docker Postgres credentials come from `.env`, never from `docker-compose.yml` literals.
-- Least privilege once roles exist: the ingestion role writes only `raw` (and run metadata); the dbt role reads `raw` and owns downstream schemas; the BI role is read-only on marts. This is introduced when there is more than one consumer (by M5 at the latest).
+- Least privilege once roles exist: the ingestion role writes only `raw` (and run metadata); the dbt role reads `raw` and owns downstream schemas; the BI role is read-only on the configured marts schema. The local Evidence Core service uses this role, binds to `127.0.0.1`, and requires HTTP Basic Auth (M6A). Do not expose it to a LAN or the public internet.
 
 ## Cloud (M6)
 
