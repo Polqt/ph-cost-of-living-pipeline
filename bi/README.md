@@ -30,4 +30,4 @@ CI exercises the local Compose security boundary with a disposable PostgreSQL vo
 bash tests/support/bi_compose_smoke.sh
 ```
 
-It migrates a disposable PostgreSQL database, loads deterministic raw CPI fixtures, builds the marts with dbt, and validates the Evidence pages against those real mart tables. It checks the page routes, Basic Auth, filter-to-view wiring, month-range and dimension-filter query results, unavailable/null values, empty filter results, read-only access, and denial of access to a `public` table. It makes no live PSA calls.
+It migrates a disposable PostgreSQL database, loads deterministic PSA CPI and DOE NCR fixtures, builds the marts with dbt, and validates the Evidence pages against those real mart tables. It checks the page routes, Basic Auth, filter-to-view wiring, month-range/report-period and dimension-filter query results, unavailable/null values, empty filter results, read-only access, and denial of access to a `public` table. It makes no live PSA or DOE calls.

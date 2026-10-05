@@ -74,6 +74,16 @@ INSERT INTO raw.psa_cpi_observation_version (
     ('0012M4ACP22', 'PHILIPPINES', '0', 2024, 'Ave', 105, 'available', '105', 'PHILIPPINES', '0 - ALL ITEMS', 'ALL ITEMS', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001'),
     ('0012M4ACP22', 'PHILIPPINES', '0', 2025, 'Ave', 110, 'available', '110', 'PHILIPPINES', '0 - ALL ITEMS', 'ALL ITEMS', '00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000002'),
     ('0012M4ACP22', 'PHILIPPINES', '1', 2025, 'Ave', NULL, 'not_available', '..', 'PHILIPPINES', '1 - FOOD', 'FOOD', '00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000002');
+INSERT INTO raw.ingestion_run (run_id, dataset, mode, status, finished_at)
+VALUES ('00000000-0000-0000-0000-000000000003', 'doe_ncr_retail_pump_prices', 'ingest', 'succeeded', now());
+INSERT INTO raw.doe_ncr_observation_version (
+    report_period_start, report_period_end, area_label_raw, product_label_raw,
+    measure_label_raw, value, unit, value_status, raw_value_token,
+    first_seen_run_id, last_seen_run_id
+) VALUES
+    ('2026-07-28', '2026-08-03', 'Taguig Cty', 'DIESEL PLUS', 'COMMON PRICE', 70.00, 'PHP/liter', 'available', '70.00', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000003'),
+    ('2026-07-28', '2026-08-03', 'Manila', 'RON 95', 'COMMON PRICE', 65.00, 'PHP/liter', 'available', '65.00', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000003'),
+    ('2026-07-28', '2026-08-03', 'Quezon City', 'KEROSENE', 'COMMON PRICE', NULL, 'PHP/liter', 'not_available', '#N/A', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000003');
 SQL
 "$uv_bin" run --env-file "$uv_env_file" dbt build --project-dir dbt --profiles-dir dbt --target ci
 "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U phcol -d phcol <<'SQL'
@@ -90,8 +100,10 @@ test "$authenticated_status" = 200
 
 monthly_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/PSA/cpi-monthly)"
 annual_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/PSA/cpi-annual-average)"
+doe_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/DOE/ncr-prices)"
 test "$monthly_page_status" = 200
 test "$annual_page_status" = 200
+test "$doe_page_status" = 200
 
 validation="$("${compose[@]}" exec -T evidence evidence validate --project /project 2>/dev/null)"
 grep -q '"valid":true' <<< "$validation"
@@ -102,6 +114,13 @@ monthly_page="$repo_root/bi/pages/PSA/cpi-monthly.md"
 grep -Fq '{% range_calendar' "$monthly_page"
 grep -Fq 'id="month_range"' "$monthly_page"
 test "$(grep -Fc 'filters=["month_range", "geography_filter", "commodity_filter"]' "$monthly_page")" -eq 3
+
+doe_page="$repo_root/bi/pages/DOE/ncr-prices.md"
+grep -Fq '{% range_calendar' "$doe_page"
+grep -Fq 'id="report_period_filter"' "$doe_page"
+test "$(grep -Fc 'filters=["report_period_filter", "area_filter", "product_filter"]' "$doe_page")" -eq 1
+grep -Fq 'An empty result means no observations match this mart and the selected filters' "$doe_page"
+grep -Fq 'multi-day periods remain intact and are not expanded into daily prices' "$doe_page"
 
 query_result="$("${compose[@]}" run --rm --no-deps \
     -e "PGPASSWORD=$bi_password" \
@@ -125,4 +144,18 @@ SQL
 )"
 test "$data_assertions" = $'t\nt\nt\nt\nt\nt\nt'
 
-echo "BI Compose smoke passed: HTTP unauthenticated=$unauthenticated_status authenticated=$authenticated_status; PSA pages=$monthly_page_status/$annual_page_status; monthly range filter wired to 3 views; monthly mart rows=$query_result; filter/null checks=$data_assertions"
+doe_query_result="$("${compose[@]}" run --rm --no-deps \
+    -e "PGPASSWORD=$bi_password" \
+    --entrypoint psql bi-role-check \
+    -h postgres -U phcol_bi -d phcol -At <<'SQL'
+SELECT count(*) = 3 FROM m2a_ci_marts.fct_doe_ncr_reported_prices;
+SELECT report_period_start = DATE '2026-07-28' AND report_period_end = DATE '2026-08-03' AND area_label_raw = 'Taguig Cty' AND product_label_raw = 'DIESEL PLUS' AND common_price = 70.00 AND unit = 'PHP/liter' FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE report_period_start BETWEEN DATE '2026-07-27' AND DATE '2026-07-29' AND area_label_raw = 'Taguig Cty' AND product_label_raw = 'DIESEL PLUS';
+SELECT count(*) = 0 FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE report_period_start BETWEEN DATE '2026-08-01' AND DATE '2026-08-31';
+SELECT common_price IS NULL AND value_status = 'not_available' AND raw_value_token = '#N/A' AND report_period_start = DATE '2026-07-28' AND report_period_end = DATE '2026-08-03' FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE area_label_raw = 'Quezon City' AND product_label_raw = 'KEROSENE';
+SELECT count(*) = 0 FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE area_label_raw = 'Cebu City';
+SELECT count(*) = 0 FROM m2a_ci_marts.fct_doe_ncr_reported_prices WHERE area_label_raw = 'Taguig Cty' AND product_label_raw = 'KEROSENE';
+SQL
+)"
+test "$doe_query_result" = $'t\nt\nt\nt\nt\nt'
+
+echo "BI Compose smoke passed: HTTP unauthenticated=$unauthenticated_status authenticated=$authenticated_status; PSA/DOE pages=$monthly_page_status/$annual_page_status/$doe_page_status; monthly range filter wired to 3 views; DOE report-period filters wired to 1 view; mart rows=$query_result/$doe_query_result"

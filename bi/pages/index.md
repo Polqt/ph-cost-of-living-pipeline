@@ -1,3 +1,3 @@
 # Analytics
 
-Local BI service is running. PSA and DOE analytics pages will be added in their own tickets.
+Local BI service is running. Use the separate PSA and DOE analytics pages in the navigation.
