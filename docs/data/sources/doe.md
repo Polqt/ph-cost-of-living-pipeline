@@ -64,11 +64,7 @@ heading. It is report metadata; it is not a verified daily validity interval.
 | Official report evidence | What DOE's document states | What it does not establish |
 |---|---|---|
 | [NCR report as of December 3, 2020](https://prod-cms.doe.gov.ph/documents/d/oimb/petro_ncr_2020_dec_03-pdf) — also a supported project fixture | Heading says “as of December 03, 2020”; the report separately states monitoring December 1–2 and effectivity December 1. | It does not equate the as-of date with the monitoring window or effectivity date, nor state that the observation remains effective for every day through the as-of date. |
-| [NCR report as of January 11, 2024](https://legacy.doe.gov.ph/sites/default/files/pdf/price_watch/petro_ncr_2024-jan-09.pdf) — reviewed official PDF, not a project parser fixture | Heading says “as of January 11, 2024”; it states monitoring January 9–11 and effectivity January 9. A separate appendix reports NCR-wide product prices “for the period of Jan 9–15, 2024.” | The appendix's summary period differs from the per-city table's monitoring/effectivity dates. The PDF does not define whether per-city `COMMON PRICE` cells hold for each day of the separate summary period. |
 | [NCR report for the week of July 28–August 3, 2026](https://prod-cms.doe.gov.ph/documents/d/guest/ncr-price-monitoring-07282026-pdf) — also a supported project fixture | Main heading and separate NCR-wide summary say “for the week of July 28 - August 3, 2026”; the report separately states monitoring July 28–31. The week crosses a calendar-month boundary. | The period is explicit for the report and its separate summary, but the PDF does not say that each per-area `COMMON PRICE` is valid uniformly on all seven days or how a consumer should allocate it between July and August. |
-
-The additional 2024 report is useful evidence of date vocabulary and multiple sections, but its layout is
-outside the parser-supported contract. Capturing it as evidence does not make it safe for ingestion.
 
 ### DOCUMENTED
 
@@ -77,7 +73,7 @@ outside the parser-supported contract. Capturing it as evidence does not make it
 
 ### INFERRED
 
-- The as-of date, monitoring window, effectivity date, and report/summary period represent distinct date concepts. The 2020 and 2024 examples show that an as-of date can differ from both monitoring start and effectivity, and the 2024 PDF carries an additional weekly NCR-wide product summary.
+- The as-of date, monitoring window, effectivity date, and report/summary period represent distinct date concepts. The 2020 fixture shows that an as-of date can differ from monitoring and effectivity dates; the 2026 fixture separately labels a report period and monitoring window.
 - The 2026 week overlaps July and August by printed period. Assigning the full report to either month, duplicating it into both months, or day-weighting its values would each add an analytical policy not specified by DOE.
 - The M4B `report_period_start` / `report_period_end` values should be read as the parsed report heading period: a singleton date for the supported as-of form or the named interval for the supported weekly form. They are not measurements of the underlying price's validity at daily grain.
 
