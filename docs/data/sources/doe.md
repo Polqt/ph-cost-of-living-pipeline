@@ -87,6 +87,38 @@ heading. It is report metadata; it is not a verified daily validity interval.
 
 Until DOE or an authoritative methodology explicitly establishes the applicability semantics, do not treat the parsed report interval as daily price coverage. Do not compute day-weighted/month-overlap monthly fuel prices, carry a price across dates, or select a month from the publication/as-of date as if it were a month-average price. Keep DOE report-period facts separate from monthly PSA CPI. A future descriptive selection such as “latest report by stated end date” would need that exact label and visible coverage limitations; it would not be a monthly DOE price.
 
+## Archive coverage and missingness investigation (M5B qualification, Ticket 02)
+
+This review compares the byte-exact 2026-10-01 archive fixture with the [live DOE NCR archive](https://doe.gov.ph/data-and-prices/liquid-fuels/retail-pump-prices/ncr-pump-prices) fetched on 2026-10-05. The live page is mutable. These observations describe those two listings and do not establish historical archive completeness.
+
+### VERIFIED
+
+- The 2026-10-01 fixture has 482 report-link rows, 479 distinct URLs, and three URLs reused with conflicting date labels. Examples include a single URL labeled both “December 31, 2024 to January 6, 2025” and “January 7 to 13,” and a single URL labeled both “September 7” and “August 29” in 2023. The live page fetched on 2026-10-05 had 483 rows and 480 distinct URLs: one new link, “September 29 to October 5,” and no removed URLs relative to the fixture. The same three repeated/conflicting URLs remained. The fixture SHA-256 and capture details are in [`tests/fixtures/doe/README.md`](../../../tests/fixtures/doe/README.md).
+- For the bounded July–September 2026 sample, the fixture lists 13 report links. Their stated intervals cover July 1–September 28, leaving September 29–30 uncovered by the listing. The 2026-10-05 live page adds a September 29–October 5 interval; its listed intervals cover every calendar day July 1–September 30. That difference is a change in the page listing, not evidence that a report was or was not published on September 29–30 before the new link appeared.
+- After excluding the three URLs that occur more than once, no two remaining report intervals overlap across either full listing. This does not establish expected continuity or completeness. The repeated URLs have conflicting labels, so the pipeline rejects either full listing before range selection.
+- A read-only query of the project's configured local PostgreSQL database on 2026-10-05 found zero current DOE observation rows and zero DOE ingestion runs. Thus there are no locally loaded report periods to compare. This says nothing about another database or whether DOE published a report.
+- Current pipeline semantics distinguish a present unavailable cell from an absent observation: explicit `#N/A` and the two approved blank cells are stored as `value_status=not_available`, `value=NULL`, with their source token. No observation row is synthesized for a missing archive link, report, locality/product cell, or unsupported document. Archive gaps in the manifest are uncovered calendar days by the selected archive intervals only. Archive parsing/layout errors fail the run; they are not represented as unavailable observations.
+
+### DOCUMENTED
+
+- DOE's archive is a year/month-grouped list of report links and date labels. Recent listing entries include multi-day ranges (including cross-month ranges); older entries include singleton dates. The official archive does not publish an expected weekly release calendar, service-level/completeness statement, holiday rule, or explicit “no report” marker in the reviewed page.
+- The ingestion selects reports whose stated intervals overlap the requested inclusive month range and records days not covered by those listed intervals as `uncovered_periods`. It does not infer the reason for uncovered days or fill dates, observations, or prices.
+
+### INFERRED
+
+- A link absent from one captured listing can reflect a later addition, archive omission/retention change, no publication, retrieval failure, unsupported label/layout, or an un-ingested report. Listing absence alone cannot distinguish those cases.
+- An absent observation row is also ambiguous: the report may not have been discovered or ingested; the PDF may not contain that locality/product row; parser support may have failed; or the data may be absent for another source reason. Only an explicit accepted missing marker in a parsed cell is currently represented as `not_available`.
+- The changing bounded sample (one two-day uncovered range in the fixture, none in the later listing) demonstrates why a point-in-time interval union is not a completeness denominator.
+
+### UNKNOWN
+
+- The complete historical set of published reports; an expected report calendar/cadence; reasons for gaps; whether DOE considers the archive exhaustive; report correction, replacement, or withdrawal policy; and stable expected locality/product coverage for every report.
+- Whether every blank marker in other report vintages means unavailable, or how to interpret a locality/product omitted from an otherwise supported report.
+
+### ANALYTICAL DECISION
+
+Do not classify an uncovered period or absent row as “no DOE publication,” report a percentage as complete coverage, or treat a missing value as zero/carry-forward. No authoritative denominator was found. Before a derived monthly statistic can be called complete, obtain either a versioned DOE-owned expected-report calendar/completeness statement or another approved source of expected periods, and retain versioned archive snapshots plus successful/failed acquisition outcomes. Define overlap and correction precedence, establish applicability semantics for reported intervals, and measure expected versus received locality/product rows separately from explicit unavailable cells and unsupported layouts. Until then, report only the observed listing/ingestion coverage and its as-of date.
+
 ## Supported parser slice
 
 `src/phcol/doe/ncr_pdf.py` parses only the sampled 2020 as-of and 2026 weekly NCR report forms. It
