@@ -49,6 +49,18 @@ jobs:
       - name: Run non-live Python, DOE, PostgreSQL, and dbt tests
         run: uv run pytest -m "not live"
 
+  bi-compose:
+    name: Local BI Compose security smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Verify Evidence auth and PostgreSQL read-only role
+        run: bash tests/support/bi_compose_smoke.sh
+
   aistor-license:
     name: Check licensed AIStor availability
     runs-on: ubuntu-latest

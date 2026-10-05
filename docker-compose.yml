@@ -16,5 +16,75 @@ services:
       timeout: 3s
       retries: 10
 
+  bi-role-init:
+    image: postgres:17
+    profiles: [bi]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-phcol}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      BI_DB_USER: ${BI_DB_USER:-phcol_bi}
+      BI_DB_PASSWORD: ${BI_DB_PASSWORD:-}
+      DBT_SCHEMA: ${DBT_SCHEMA:-m2a_dev}
+    volumes:
+      - ./docker/bi/provision-role.sh:/scripts/provision-role.sh:ro
+      - ./docker/bi/provision-role.sql:/scripts/provision-role.sql:ro
+    entrypoint: ["sh", "/scripts/provision-role.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  bi-role-check:
+    image: postgres:17
+    profiles: [bi]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${BI_DB_USER:-phcol_bi}
+      PGPASSWORD: ${BI_DB_PASSWORD:-}
+      PGDATABASE: ${POSTGRES_DB:-phcol}
+      DBT_SCHEMA: ${DBT_SCHEMA:-m2a_dev}
+    volumes:
+      - ./docker/bi/check-role.sql:/scripts/check-role.sql:ro
+    entrypoint: ["sh", "-ec"]
+    command:
+      - >-
+        psql -v ON_ERROR_STOP=1 -AtF '|' -v marts_schema="$${DBT_SCHEMA}_marts" -v staging_schema="$${DBT_SCHEMA}_staging" -f /scripts/check-role.sql > /tmp/privileges;
+        test "$$(cat /tmp/privileges)" = 't|t|f|f|f|f|t' || { echo 'BI database role permission check failed'; cat /tmp/privileges; exit 1; };
+        echo 'BI database role permissions verified'
+    depends_on:
+      bi-role-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  evidence:
+    image: evidencedev/serve:0.10.1
+    profiles: [bi]
+    environment:
+      PORT: "3000"
+      EVIDENCE_BASIC_USER: ${EVIDENCE_BASIC_USER:-}
+      EVIDENCE_BASIC_PASSWORD: ${EVIDENCE_BASIC_PASSWORD:-}
+      EVIDENCE_TELEMETRY_DISABLED: "true"
+      BI_DB_USER: ${BI_DB_USER:-phcol_bi}
+      BI_DB_PASSWORD: ${BI_DB_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-phcol}
+      BI_MARTS_SCHEMA: ${DBT_SCHEMA:-m2a_dev}_marts
+    ports:
+      - "127.0.0.1:${BI_PORT:-3030}:3000"
+    volumes:
+      - ./bi:/project:ro
+    healthcheck:
+      test: ["CMD", "evidence", "query", "SELECT 1", "--format", "json"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      bi-role-check:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   pgdata:

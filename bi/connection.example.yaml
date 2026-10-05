@@ -1,0 +1,10 @@
+type: postgres
+host: postgres
+port: 5432
+user: "${BI_DB_USER}"
+password: "${BI_DB_PASSWORD}"
+database: "${POSTGRES_DB}"
+schema: "${BI_MARTS_SCHEMA}"
+schemas:
+  - "${BI_MARTS_SCHEMA}"
+sslmode: disable

@@ -22,6 +22,7 @@ dist/
 /dbt/dbt_packages/
 /dbt/logs/
 /dbt/.user.yml
+/bi/connection.yaml
 /commands/
 
 # Local raw payloads / landing zone — never committed
