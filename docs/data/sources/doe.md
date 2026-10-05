@@ -41,6 +41,25 @@ The sampled PDFs and cited unit evidence do not define how DOE selects or calcul
 - `COMMON PRICE` must remain the source's measure name. It must not be called an arithmetic average
   or assigned a derived calculation without authoritative DOE documentation.
 
+## Geographic comparability (M5A Ticket 03)
+
+**VERIFIED (DOE report fixtures captured 2026-10-01):** the reports identify NCR localities by
+printed labels, not PSGC codes. The 2020 fixture uses labels such as `Manila` and `Taguig Cty`; the
+2026 fixture uses `Manila City` and `Taguig Cty`.
+
+**DOCUMENTED (PSA PSGC pages checked 2026-10-05):** PSA's [PSGC publication and summary](https://psa.gov.ph/classification/psgc)
+provide canonical LGU names/codes. No DOE-provided crosswalk was found in the reviewed archive page
+or report fixtures.
+
+**INFERRED:** a plausible text match to an LGU does not show that the DOE row corresponds to a PSA
+CPI geography. The captured PSA CPI table has only aggregate NCR geography, not city-level NCR CPI
+rows.
+
+**UNKNOWN:** any source-backed weight basis for aggregating DOE locality prices to the NCR CPI level.
+
+**ANALYTICAL DECISION:** keep the raw DOE labels and report facts separate; do not assign PSGC codes
+or calculate an NCR price aggregate from this evidence.
+
 ## UNKNOWN
 
 - **`COMMON PRICE` calculation/selection method:** UNKNOWN. No cited DOE material establishes that

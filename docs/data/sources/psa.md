@@ -49,13 +49,52 @@ Title (it **changes monthly**, so never use it as an identifier):
 
 ### Geography codes (PSGC)
 
-PSA maintains the **Philippine Standard Geographic Code (PSGC)**, the official geographic
-classification. The CPI table does **not** carry PSGC: geography comes only as indented names
-(VERIFIED, metadata fixture). PSGC must therefore come from a separate mapping of source geography
-name → PSGC code, per geo-code vintage. It belongs in `dim_geography` (M2), and raw keeps the
-source name as identity. NEEDS INVESTIGATION before M2: an official, machine-readable PSGC
-publication (psa.gov.ph pages sit behind a Cloudflare challenge for non-browser clients), and how
-aggregates without a PSGC (AONCR) are represented.
+**VERIFIED (PSA OpenSTAT metadata fixture captured 2026-09-27/28):** the CPI table does **not** carry
+PSGC; geography appears as indented names. In this captured table NCR has no city-level child
+geographies.
+
+**DOCUMENTED (PSA PSGC pages checked 2026-10-05):** PSA maintains the **Philippine Standard
+Geographic Code (PSGC)**. Its [official PSGC page](https://psa.gov.ph/classification/psgc) provides
+dated publications, including a downloadable masterlist; the official [summary](https://psa.gov.ph/classification/psgc/summary)
+identifies NCR as 16 cities and one municipality. These publications establish canonical
+administrative names/codes, not a crosswalk from DOE report labels into the CPI table's geography
+dimension.
+
+**UNKNOWN:** a validated DOE-label-to-PSGC mapping and any mapping of those localities to city-level
+CPI rows in table `0012M4ACP22`.
+
+**ANALYTICAL DECISION:** PSGC mapping is a separate, dated classification task; raw keeps the source
+geography name as identity. Aggregates without a PSGC (such as AONCR) remain explicit aggregate
+members rather than being assigned a municipal code.
+
+### Fuel-category comparability (M5A Ticket 03)
+
+**VERIFIED (PSA OpenSTAT metadata fixture captured 2026-09-27/28):** the captured `0012M4ACP22`
+metadata includes the CPI labels `07.2.2.1 - Diesel (ND)`,
+`07.2.2.2 - Gasoline (ND)`, `07.2.2.3 - Other fuels for personal transport equipment (ND)`, and
+`04.5.3.0 - Liquid fuels (ND)`.
+
+**DOCUMENTED (PSA PCOICOP pages checked 2026-10-05):** PSA's official [PCOICOP class list](https://psa.gov.ph/classification/pcoicop/class)
+describes `07.2.2 Fuel and lubricants for personal transport equipment` as including petrol, diesel,
+LPG, alcohol, and two-stroke mixtures. Its [item list](https://psa.gov.ph/classification/pcoicop/item)
+separately lists diesel fuel (`07.2.211`), gasoline (`07.2.213`), and kerosene (`04.5.310`). Those
+official classification descriptions help identify candidate categories; they do not establish an
+exact mapping from every DOE product/grade or prove equivalence between CPI and DOE measures. In
+particular, the identifiers and aggregation levels in the captured CPI table are not identical to
+the detailed PCOICOP item codes.
+
+**ANALYTICAL DECISION:** These are candidate category relationships only, not product equivalences.
+
+| DOE label in sampled reports | Candidate in `0012M4ACP22` | Limit |
+|---|---|---|
+| `RON 91`, `RON 95`, `RON 97`, `RON 100` | `07.2.2.2 - Gasoline (ND)` | PSA publishes no RON-grade split or grade-to-basket mapping. |
+| `DIESEL` | `07.2.2.1 - Diesel (ND)` | Same product wording does not make a weighted CPI index equivalent to DOE `COMMON PRICE` in PHP/liter. |
+| `DIESEL PLUS` | Broad `07.2.2.1 - Diesel (ND)` only as a candidate | No distinct CPI row establishes that diesel plus is included or how it is weighted. |
+| `KEROSENE` | Broad `04.5.3.0 - Liquid fuels (ND)` only as a candidate | No dedicated kerosene CPI row or exact correspondence to the broader liquid-fuels index was found. |
+
+**M5A Ticket 03 finding:** The CPI and DOE labels support candidate product relationships for investigation,
+not an equivalence or a direct join. Keep PSA CPI index values and DOE source-native report values at
+their own measures and grains; see the DOE source findings for DOE locality and `COMMON PRICE` semantics.
 
 ### Identity hazards (all observed)
 
