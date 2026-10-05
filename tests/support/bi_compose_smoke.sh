@@ -88,8 +88,8 @@ authenticated_status="$(curl --silent --output /dev/null --write-out '%{http_cod
 test "$unauthenticated_status" = 401
 test "$authenticated_status" = 200
 
-monthly_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/psa/cpi-monthly)"
-annual_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/psa/cpi-annual-average)"
+monthly_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/PSA/cpi-monthly)"
+annual_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --user "$basic_user:$basic_password" http://127.0.0.1:3039/PSA/cpi-annual-average)"
 test "$monthly_page_status" = 200
 test "$annual_page_status" = 200
 
@@ -98,7 +98,7 @@ grep -q '"valid":true' <<< "$validation"
 grep -q '"errorCount":0' <<< "$validation"
 grep -q '"warningCount":0' <<< "$validation"
 
-monthly_page="$repo_root/bi/pages/psa/cpi-monthly.md"
+monthly_page="$repo_root/bi/pages/PSA/cpi-monthly.md"
 grep -Fq '{% range_calendar' "$monthly_page"
 grep -Fq 'id="month_range"' "$monthly_page"
 test "$(grep -Fc 'filters=["month_range", "geography_filter", "commodity_filter"]' "$monthly_page")" -eq 3
