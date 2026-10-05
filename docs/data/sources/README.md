@@ -10,12 +10,18 @@ Every fact carries one tag:
 
 | Tag | Meaning | Allowed to drive implementation? |
 |---|---|---|
-| **VERIFIED** | Observed directly, with evidence: URL, date checked, sample file in tests/fixtures or a quoted doc | Yes |
+| **VERIFIED** | Directly observed source behavior/data with evidence: URL, date checked, fixture, or captured response | Yes, for the observed contract |
+| **DOCUMENTED** | Explicitly stated by the source in an official publication; cite it and record when checked | Yes, for the source's stated definition or policy |
+| **INFERRED** | A conclusion drawn from evidence, not guaranteed by the source | No, not as a source contract; validate or obtain approval before using it |
+| **ANALYTICAL DECISION** | A project-selected interpretation or modeling policy | Only when approved in the relevant milestone spec or ADR |
 | **ASSUMED** | Believed from memory, secondary sources, or common patterns | Only behind validation that would catch it being wrong |
 | **UNKNOWN** | Not known | No |
 | **NEEDS INVESTIGATION** | Unknown and blocking a milestone | No, investigate first |
 
-A VERIFIED fact needs a date. Sources change, so re-verify when a contract breaks.
+Every source fact or analytical statement needs one tag. VERIFIED or DOCUMENTED findings need a
+date and a citation. Sources change, so re-verify when a contract breaks. Use INFERRED for analysis,
+not as a substitute for a source guarantee; use ANALYTICAL DECISION to keep modeling policy separate
+from facts about the source.
 
 ## Template
 
