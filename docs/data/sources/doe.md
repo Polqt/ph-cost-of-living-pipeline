@@ -4,9 +4,9 @@
 
 The M4B ingestion contract below is based on the two official NCR PDF fixtures listed in
 [`tests/fixtures/doe/README.md`](../../../tests/fixtures/doe/README.md). The report-date evidence
-section also cites additional official PDFs for semantic review; those PDFs are not parser fixtures
-and do not expand the supported ingestion contract. This does not establish a production ingestion
-contract for other report vintages or DOE regions.
+section cites those reports and the official archive; it does not expand the supported ingestion
+contract. This does not establish a production ingestion contract for other report vintages or DOE
+regions.
 DOE lists the report family on its [NCR pump prices archive](https://doe.gov.ph/data-and-prices/liquid-fuels/retail-pump-prices/ncr-pump-prices).
 
 ## VERIFIED
