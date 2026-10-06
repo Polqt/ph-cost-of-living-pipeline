@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+import boto3  # type: ignore[import-untyped]
 import pytest
 from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
@@ -34,6 +35,14 @@ def _settings(**values: object) -> Settings:
 def test_object_storage_credentials_must_be_configured_as_a_pair() -> None:
     with pytest.raises(ValidationError, match="must be configured together"):
         _settings(object_storage_access_key_id=SecretStr("access"))
+
+
+def test_static_s3_credentials_require_a_custom_endpoint() -> None:
+    with pytest.raises(ValidationError, match=r"only with.*ENDPOINT_URL"):
+        _settings(
+            object_storage_access_key_id=SecretStr("access"),
+            object_storage_secret_access_key=SecretStr("secret"),
+        )
 
 
 def test_s3_storage_uses_endpoint_path_style_and_configured_timeouts() -> None:
@@ -92,11 +101,30 @@ def test_replay_backend_comes_from_landing_uri_scheme(tmp_path: Path) -> None:
     assert isinstance(s3, S3RawStorage)
 
 
-def test_s3_storage_requires_an_explicit_endpoint_to_prevent_implicit_aws_use() -> None:
-    settings = _settings()
+def test_s3_storage_uses_aws_default_credential_chain_without_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _settings(raw_storage_backend="s3", object_storage_region="ap-southeast-1")
+    client = boto3.client(
+        "s3", region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test"
+    )
+    call: dict[str, object] = {}
 
-    with pytest.raises(ValueError, match="PHCOL_OBJECT_STORAGE_ENDPOINT_URL"):
-        S3RawStorage.from_settings(settings)
+    def create_client(service_name: str, **kwargs: object) -> object:
+        call["service_name"] = service_name
+        call.update(kwargs)
+        return client
+
+    monkeypatch.setattr(boto3, "client", create_client)
+
+    storage = S3RawStorage.from_settings(settings)
+
+    assert storage.bucket == "phcol-raw"
+    assert call["service_name"] == "s3"
+    assert call["region_name"] == "ap-southeast-1"
+    assert "endpoint_url" not in call
+    assert "aws_access_key_id" not in call
+    assert "aws_secret_access_key" not in call
 
 
 def test_s3_endpoint_requires_explicit_credentials_to_prevent_aws_chain_fallback() -> None:

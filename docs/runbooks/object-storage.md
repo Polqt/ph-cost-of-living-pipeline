@@ -1,5 +1,8 @@
 # Local object storage
 
+For AWS S3 setup, see the [AWS object storage runbook](aws-object-storage.md). The instructions below
+remain for the local licensed AIStor service.
+
 **Symptoms:** ingestion cannot write or replay from an `s3://` landing URI.
 
 **Impact:** object-backed ingestion and replay are unavailable. Existing `file://` landings remain

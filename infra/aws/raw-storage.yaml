@@ -1,0 +1,235 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private, versioned PSA/DOE raw landing buckets and GitHub OIDC runtime roles.
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    Description: GitHub owner/repository, for example owner/ph-cost-of-living-pipeline.
+    AllowedPattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  GitHubOidcProviderArn:
+    Type: String
+    Default: ''
+    Description: Existing token.actions.githubusercontent.com provider ARN; leave blank to create it.
+    AllowedPattern: '^$|^arn:aws:iam::[0-9]{12}:oidc-provider/token\.actions\.githubusercontent\.com$'
+  BucketNamePrefix:
+    Type: String
+    Default: phcol-raw
+    Description: Prefix for environment buckets; the AWS account ID is appended for uniqueness.
+    MinLength: 3
+    MaxLength: 45
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]*[a-z0-9]$'
+
+Conditions:
+  CreateGitHubOidcProvider: !Equals [!Ref GitHubOidcProviderArn, '']
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      Tags:
+        - Key: Project
+          Value: ph-cost-of-living-pipeline
+
+  RawLandingDevBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${BucketNamePrefix}-dev-${AWS::AccountId}'
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - Key: Project
+          Value: ph-cost-of-living-pipeline
+        - Key: Environment
+          Value: dev
+
+  RawLandingDevBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref RawLandingDevBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyUnconditionalObjectWrites
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${RawLandingDevBucket.Arn}/*'
+            Condition:
+              'Null':
+                s3:if-none-match: 'true'
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt RawLandingDevBucket.Arn
+              - !Sub '${RawLandingDevBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  RawLandingProdBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${BucketNamePrefix}-prod-${AWS::AccountId}'
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      Tags:
+        - Key: Project
+          Value: ph-cost-of-living-pipeline
+        - Key: Environment
+          Value: prod
+
+  RawLandingProdBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref RawLandingProdBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyUnconditionalObjectWrites
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${RawLandingProdBucket.Arn}/*'
+            Condition:
+              'Null':
+                s3:if-none-match: 'true'
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt RawLandingProdBucket.Arn
+              - !Sub '${RawLandingProdBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  RawLandingDevRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GitHub OIDC role for dev raw landing; no bucket administration or deletion.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateGitHubOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepository}:environment:aws-s3-dev'
+      Policies:
+        - PolicyName: RawLandingReadWrite
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub '${RawLandingDevBucket.Arn}/source=psa/*'
+                  - !Sub '${RawLandingDevBucket.Arn}/source=doe/*'
+      Tags:
+        - Key: Project
+          Value: ph-cost-of-living-pipeline
+        - Key: Environment
+          Value: dev
+
+  RawLandingProdRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GitHub OIDC role for prod raw landing; no bucket administration or deletion.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateGitHubOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepository}:environment:aws-s3-prod'
+      Policies:
+        - PolicyName: RawLandingReadWrite
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub '${RawLandingProdBucket.Arn}/source=psa/*'
+                  - !Sub '${RawLandingProdBucket.Arn}/source=doe/*'
+      Tags:
+        - Key: Project
+          Value: ph-cost-of-living-pipeline
+        - Key: Environment
+          Value: prod
+
+Outputs:
+  DevBucketName:
+    Description: Use with PHCOL_OBJECT_STORAGE_BUCKET for development.
+    Value: !Ref RawLandingDevBucket
+  ProdBucketName:
+    Description: Use with PHCOL_OBJECT_STORAGE_BUCKET for production.
+    Value: !Ref RawLandingProdBucket
+  DevRoleArn:
+    Description: GitHub OIDC role ARN for the aws-s3-dev GitHub Environment.
+    Value: !GetAtt RawLandingDevRole.Arn
+  ProdRoleArn:
+    Description: GitHub OIDC role ARN for the protected aws-s3-prod GitHub Environment.
+    Value: !GetAtt RawLandingProdRole.Arn
+  GitHubOidcProviderArn:
+    Description: Reuse this provider ARN when updating or splitting the stack.
+    Value: !If
+      - CreateGitHubOidcProvider
+      - !Ref GitHubOidcProvider
+      - !Ref GitHubOidcProviderArn

@@ -149,31 +149,61 @@ class S3RawStorage:
             or endpoint_parts.fragment
         ):
             raise ValueError("S3 endpoint URL must not include credentials, query, or fragment")
-        client = boto3.client(
-            "s3",
-            endpoint_url=endpoint_url,
-            region_name=region,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            config=Config(
-                signature_version="s3v4",
-                s3={"addressing_style": "path"},
+        return cls(
+            _create_s3_client(
+                endpoint_url=endpoint_url,
+                region=region,
+                access_key_id=access_key_id,
+                secret_access_key=secret_access_key,
                 connect_timeout=connect_timeout,
                 read_timeout=read_timeout,
-                retries={"total_max_attempts": request_max_attempts, "mode": "standard"},
+                request_max_attempts=request_max_attempts,
             ),
+            bucket,
         )
-        return cls(client, bucket)
+
+    @classmethod
+    def from_aws_config(
+        cls,
+        *,
+        bucket: str,
+        region: str,
+        connect_timeout: float = 5,
+        read_timeout: float = 30,
+        request_max_attempts: int = 3,
+    ) -> S3RawStorage:
+        """Use botocore's default credential chain for AWS IAM or local AWS profiles."""
+        _validate_bucket_name(bucket)
+        return cls(
+            _create_s3_client(
+                region=region,
+                connect_timeout=connect_timeout,
+                read_timeout=read_timeout,
+                request_max_attempts=request_max_attempts,
+            ),
+            bucket,
+        )
 
     @classmethod
     def from_settings(cls, settings: Settings) -> S3RawStorage:
         if settings.object_storage_endpoint_url is None:
-            raise ValueError("PHCOL_OBJECT_STORAGE_ENDPOINT_URL must be configured for S3 storage")
+            if (
+                settings.object_storage_access_key_id is not None
+                or settings.object_storage_secret_access_key is not None
+            ):
+                raise ValueError("static S3 credentials require PHCOL_OBJECT_STORAGE_ENDPOINT_URL")
+            return cls.from_aws_config(
+                bucket=settings.object_storage_bucket,
+                region=settings.object_storage_region,
+                connect_timeout=settings.object_storage_connect_timeout_seconds,
+                read_timeout=settings.object_storage_read_timeout_seconds,
+                request_max_attempts=settings.object_storage_request_max_attempts,
+            )
         if (
             settings.object_storage_access_key_id is None
             or settings.object_storage_secret_access_key is None
         ):
-            raise ValueError("S3 endpoint credentials must be configured explicitly")
+            raise ValueError("S3-compatible endpoint credentials must be configured explicitly")
         return cls.from_config(
             bucket=settings.object_storage_bucket,
             endpoint_url=str(settings.object_storage_endpoint_url),
@@ -309,6 +339,34 @@ class S3RawStorage:
     def _require_same_bytes(name: str, existing: bytes, expected: bytes) -> None:
         if existing != expected:
             raise ImmutableObjectCollision(f"immutable S3 object collision for {name}")
+
+
+def _create_s3_client(
+    *,
+    region: str,
+    connect_timeout: float,
+    read_timeout: float,
+    request_max_attempts: int,
+    endpoint_url: str | None = None,
+    access_key_id: str | None = None,
+    secret_access_key: str | None = None,
+) -> BaseClient:
+    options: dict[str, object] = {
+        "region_name": region,
+        "config": Config(
+            signature_version="s3v4",
+            connect_timeout=connect_timeout,
+            read_timeout=read_timeout,
+            retries={"total_max_attempts": request_max_attempts, "mode": "standard"},
+            **({"s3": {"addressing_style": "path"}} if endpoint_url is not None else {}),
+        ),
+    }
+    if endpoint_url is not None:
+        options["endpoint_url"] = endpoint_url
+    if access_key_id is not None and secret_access_key is not None:
+        options["aws_access_key_id"] = access_key_id
+        options["aws_secret_access_key"] = secret_access_key
+    return boto3.client("s3", **options)
 
 
 def _is_storage_unavailable(status: object, code: object) -> bool:

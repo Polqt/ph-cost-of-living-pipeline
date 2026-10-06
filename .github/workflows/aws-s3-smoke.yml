@@ -1,0 +1,61 @@
+name: AWS S3 development smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-s3-dev-smoke
+  cancel-in-progress: false
+
+jobs:
+  aws-s3-dev:
+    runs-on: ubuntu-latest
+    environment: aws-s3-dev
+    permissions:
+      contents: read
+      id-token: write
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: phcol
+          POSTGRES_DB: phcol_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U phcol -d phcol_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      CI: "true"
+      PHCOL_TEST_DATABASE_URL: postgresql://phcol@localhost:5432/phcol_test
+      PHCOL_TEST_AWS_S3: "1"
+      PHCOL_AWS_S3_TEST_BUCKET: ${{ vars.AWS_S3_DEV_BUCKET }}
+      PHCOL_AWS_S3_TEST_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Require non-production AWS development settings
+        shell: bash
+        env:
+          AWS_S3_DEV_BUCKET: ${{ vars.AWS_S3_DEV_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_S3_DEV_ROLE_ARN: ${{ vars.AWS_S3_DEV_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          test -n "$AWS_S3_DEV_BUCKET"
+          test -n "$AWS_REGION"
+          test -n "$AWS_S3_DEV_ROLE_ARN"
+          [[ "$AWS_S3_DEV_BUCKET" == *-dev-* || "$AWS_S3_DEV_BUCKET" == *-dev ]]
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_S3_DEV_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: uv sync --locked
+      - name: Run mocked-source AWS S3 landing and offline replay checks
+        run: uv run pytest tests/integration/test_aws_s3_storage.py -m aws_s3 -q

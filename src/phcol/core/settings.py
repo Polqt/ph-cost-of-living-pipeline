@@ -32,6 +32,11 @@ class Settings(BaseSettings):
                 "PHCOL_OBJECT_STORAGE_ACCESS_KEY_ID and "
                 "PHCOL_OBJECT_STORAGE_SECRET_ACCESS_KEY must be configured together"
             )
+        if has_access_key and self.object_storage_endpoint_url is None:
+            raise ValueError(
+                "static S3 credentials are supported only with "
+                "PHCOL_OBJECT_STORAGE_ENDPOINT_URL; use the AWS credential chain for AWS S3"
+            )
         if self.object_storage_endpoint_url is not None and not has_access_key:
             raise ValueError(
                 "PHCOL_OBJECT_STORAGE_ACCESS_KEY_ID and "
