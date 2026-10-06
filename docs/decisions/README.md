@@ -64,7 +64,7 @@ Created when their milestone starts, not speculatively.
 | 005 | BSP exchange-rate series selection | M2 |
 | [006](006-airflow-orchestration.md) | Airflow for local PSA CPI orchestration, Accepted | M3B |
 | 007 | Parquet usage and conventions | M3 (only if a consumer exists) |
-| 008 | Snowflake adoption | M6 |
+| [008](008-snowflake-adoption.md) | Snowflake adoption gate — Proposed, NO-GO pending owner/account validation | M7A |
 | 009 | DOE feasibility / extraction approach | M4 |
 | [010](010-local-s3-compatible-storage.md) | Local S3-compatible storage for development and CI (keep AIStor Free), Accepted | M3A |
 | [011](011-local-evidence-bi.md) | Local Evidence Core BI over read-only marts, Accepted | M6A |
