@@ -295,6 +295,81 @@ def test_s3_storage_retries_ambiguous_server_error_when_object_is_absent() -> No
         stubber.assert_no_pending_responses()
 
 
+def test_s3_storage_retries_ambiguous_write_when_missing_object_is_forbidden() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="InternalError",
+            http_status_code=503,
+            expected_params=put_params,
+        )
+        # AWS may return 403 instead of 404 for a missing key without s3:ListBucket.
+        stubber.add_client_error(
+            "get_object",
+            service_error_code="AccessDenied",
+            http_status_code=403,
+            expected_params={"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+        stubber.add_response("put_object", {}, put_params)
+
+        storage.put(_RUN_URI, "part-0001.json", body)
+
+        stubber.assert_no_pending_responses()
+
+
+def test_s3_storage_verifies_conditional_conflict_after_inconclusive_reconciliation() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+    body = b"raw bytes"
+    put_params = {
+        "Bucket": "phcol-raw",
+        "Key": f"{_RUN_KEY}/part-0001.json",
+        "Body": body,
+        "IfNoneMatch": "*",
+        "ChecksumSHA256": base64.b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="InternalError",
+            http_status_code=503,
+            expected_params=put_params,
+        )
+        stubber.add_client_error(
+            "get_object",
+            service_error_code="AccessDenied",
+            http_status_code=403,
+            expected_params={"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+        stubber.add_client_error(
+            "put_object",
+            service_error_code="PreconditionFailed",
+            http_status_code=412,
+            expected_params=put_params,
+        )
+        stubber.add_response(
+            "get_object",
+            {"Body": StreamingBody(BytesIO(body), len(body)), "ContentLength": len(body)},
+            {"Bucket": "phcol-raw", "Key": f"{_RUN_KEY}/part-0001.json"},
+        )
+
+        storage.put(_RUN_URI, "part-0001.json", body)
+
+        stubber.assert_no_pending_responses()
+
+
 def test_s3_storage_accepts_ambiguous_server_error_when_object_was_committed() -> None:
     client = _client()
     storage = S3RawStorage(client, bucket="phcol-raw")

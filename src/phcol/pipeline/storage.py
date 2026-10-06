@@ -268,12 +268,15 @@ class S3RawStorage:
         except FileNotFoundError:
             if attempt == 0:
                 return False
-        except StorageUnavailable as read_error:
-            raise StorageUnavailable(
-                f"cannot confirm S3 write for {name}: {read_error}"
-            ) from put_error
-        except LandingError as read_error:
-            raise LandingError(f"cannot confirm S3 write for {name}: {read_error}") from put_error
+        except LandingIntegrityError:
+            raise
+        except LandingError:
+            # A failed read may be inconclusive (AWS can return 403 for a
+            # missing key when the role has no s3:ListBucket permission).
+            # Retry the create-only write once; a committed object then
+            # produces a conditional conflict and is verified below.
+            if attempt == 0:
+                return False
         else:
             self._require_same_bytes(name, existing, data)
             return True

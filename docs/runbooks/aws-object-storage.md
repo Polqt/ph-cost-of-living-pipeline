@@ -122,8 +122,9 @@ dispatched with the protected `aws-s3-dev` environment configured. Ordinary CI n
 
 - If a run fails before `manifest.json` is written, replay rejects it as incomplete. Keep it for
   diagnosis; do not hand-write a manifest.
-- If an upload result is ambiguous, the adapter reads the target object and compares its bytes before
-  retrying or accepting it.
+- If an upload result is ambiguous, the adapter reads the target object and compares its bytes. If
+  the read is inconclusive (AWS can return 403 for a missing key without `s3:ListBucket`), it retries
+  the conditional write once; a conditional conflict is followed by another byte comparison.
 - If S3 reports a conditional collision with different bytes, stop and preserve both the run context
   and object. Do not overwrite the key.
 - To recover an accidentally changed/deleted object, an authorized operator can use the version ID
