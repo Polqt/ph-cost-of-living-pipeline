@@ -24,6 +24,8 @@ basic_user="bi-smoke"
 basic_password="$(openssl rand -hex 24)"
 db_password="$(openssl rand -hex 24)"
 bi_password="$(openssl rand -hex 24)"
+connection_file="$repo_root/bi/connection.yaml"
+generated_connection=false
 
 cleanup() {
     status=$?
@@ -32,6 +34,9 @@ cleanup() {
     fi
     docker compose --env-file "$env_file" -p "$compose_project" --profile bi down --volumes --remove-orphans >/dev/null 2>&1 || true
     rm -f "$env_file"
+    if [ "$generated_connection" = true ]; then
+        rm -f "$connection_file"
+    fi
     return "$status"
 }
 trap cleanup EXIT
@@ -55,6 +60,10 @@ if [ "$uv_is_windows" = true ]; then
 fi
 
 compose=(docker compose --env-file "$env_file" -p "$compose_project" --profile bi)
+if [ ! -e "$connection_file" ] && [ ! -L "$connection_file" ]; then
+    generated_connection=true
+    cp "$repo_root/bi/connection.example.yaml" "$connection_file"
+fi
 # Assert source boundaries and coverage labels before launching the integration stack.
 grep -Fq 'PSA CPI' "$repo_root/bi/pages/index.md"
 grep -Fq 'DOE NCR' "$repo_root/bi/pages/index.md"
