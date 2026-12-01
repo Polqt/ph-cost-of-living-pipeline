@@ -16,7 +16,13 @@ from phcol.core.errors import ImmutableObjectCollision, LandingIncomplete, Landi
 from phcol.db.migrate import migrate
 from phcol.pipeline.ingest import replay
 from phcol.pipeline.landing import RunLanding, read_landed
-from phcol.pipeline.storage import MANIFEST, S3RawStorage, s3_uri
+from phcol.pipeline.migration import migrate_landing
+from phcol.pipeline.storage import (
+    MANIFEST,
+    FilesystemRawStorage,
+    S3RawStorage,
+    s3_uri,
+)
 from tests.support.fake_pxweb import FakePxWeb
 from tests.support.pipeline import SCOPE_2026, run_ingest, scalar
 
@@ -146,3 +152,29 @@ def test_aws_s3_landing_replays_offline_into_postgres(
         )
         == landed_payload_count
     )
+
+
+def test_aws_s3_migrates_verified_filesystem_landing_last_manifest(
+    aws_s3_storage: S3RawStorage, tmp_path: Path
+) -> None:
+    source = FilesystemRawStorage(tmp_path)
+    source_uri = source.new_run_uri("psa", "aws_s3_migration_probe", uuid4(), datetime.now(UTC))
+    landing = RunLanding.create(source, source_uri)
+    payload = b"fixture-only historical landing"
+    landing.write("payload.bin", "data", payload)
+    landing.write_manifest(
+        run_id=uuid4(),
+        dataset="aws_s3_migration_probe",
+        requested_start=None,
+        requested_end=None,
+        resolved_years=[],
+        requests_made=0,
+    )
+
+    records = migrate_landing(source, tmp_path, aws_s3_storage, source_uri)
+
+    assert all(record.status == "migrated" for record in records)
+    target_uri = records[0].destination_object_uri.removesuffix("/payload.bin")
+    manifest, files = read_landed(aws_s3_storage, target_uri)
+    assert manifest["dataset"] == "aws_s3_migration_probe"
+    assert files["payload.bin"] == payload

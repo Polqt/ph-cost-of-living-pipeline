@@ -14,7 +14,19 @@ from phcol.doe import DATASET as DOE_DATASET
 from phcol.doe import ncr_client as doe_http
 from phcol.pipeline import doe as doe_pipeline
 from phcol.pipeline.ingest import ingest, replay
-from phcol.pipeline.storage import storage_for_uri, storage_from_settings
+from phcol.pipeline.migration import (
+    MigrationRecord,
+    discover_filesystem_runs,
+    migrate_landing,
+    write_migration_report,
+)
+from phcol.pipeline.storage import (
+    FilesystemRawStorage,
+    RawStorage,
+    S3RawStorage,
+    storage_for_uri,
+    storage_from_settings,
+)
 from phcol.psa import cpi
 from phcol.psa.client import new_http_client
 
@@ -53,6 +65,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[cpi.DATASET, DOE_DATASET],
         default=cpi.DATASET,
         help="dataset to replay (default: PSA CPI)",
+    )
+    migration_cmd = commands.add_parser(
+        "migrate-landings", help="copy verified historical landings to AWS S3 without source calls"
+    )
+    migration_cmd.add_argument("--target-bucket", required=True)
+    migration_cmd.add_argument("--target-region")
+    migration_cmd.add_argument("--source-root", type=Path)
+    migration_cmd.add_argument(
+        "--source-s3",
+        action="store_true",
+        help="inventory the S3 source bucket configured in settings; requires s3:ListBucket",
+    )
+    migration_cmd.add_argument(
+        "--report", type=Path, default=Path("data/landing-migration.csv")
     )
     args = parser.parse_args(argv)
 
@@ -122,6 +148,35 @@ def main(argv: Sequence[str] | None = None) -> int:
                 replay(
                     location, database_url=settings.database_url.get_secret_value(), storage=storage
                 )
+        elif args.command == "migrate-landings":
+            if args.source_s3:
+                s3_source = S3RawStorage.from_settings(settings)
+                source: RawStorage = s3_source
+                source_root = None
+                run_uris = s3_source.list_run_uris()
+            else:
+                source_root = args.source_root or settings.landing_root
+                source = FilesystemRawStorage(source_root)
+                run_uris = discover_filesystem_runs(source_root)
+            destination = S3RawStorage.from_aws_config(
+                bucket=args.target_bucket,
+                region=args.target_region or settings.object_storage_region,
+            )
+            records: list[MigrationRecord] = []
+            for run_uri in run_uris:
+                records.extend(migrate_landing(source, source_root, destination, run_uri))
+            write_migration_report(args.report, records)
+            log.info(
+                "landing_migration_finished",
+                extra={
+                    "report": str(args.report),
+                    "run_count": len(run_uris),
+                    "object_count": len(records),
+                    "unmigrated_count": sum(record.status != "migrated" for record in records),
+                },
+            )
+            if any(record.status != "migrated" for record in records):
+                return EXIT_FAILED
     except InvalidRequest as e:
         print(f"phcol: {e}", file=sys.stderr)
         return EXIT_USAGE

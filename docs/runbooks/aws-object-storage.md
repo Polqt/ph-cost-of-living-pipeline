@@ -118,6 +118,37 @@ credential chain and fails if no credentials are available. The workflow
 [`aws-s3-smoke.yml`](../../.github/workflows/aws-s3-smoke.yml) runs the same check only when manually
 dispatched with the protected `aws-s3-dev` environment configured. Ordinary CI never accesses AWS.
 
+## Migrate historical landings
+
+The migration copies only manifest-backed runs whose object names, checksums, and sizes validate.
+It leaves the source untouched.
+It writes the original payload bytes to the same logical key in the development bucket, verifies each destination object, and writes the original manifest last.
+Matching existing objects make reruns safe.
+A different object at the destination key is reported as a failure and is never overwritten.
+
+For filesystem landings, configure the destination AWS profile as above and run:
+
+```powershell
+uv run --env-file .env phcol migrate-landings `
+  --target-bucket <account-specific-dev-bucket> `
+  --target-region ap-southeast-1 `
+  --source-root data/landing `
+  --report data/landing-migration.csv
+```
+
+For AIStor landings, configure the source bucket, endpoint, and credentials in the local `.env`, then use `--source-s3`.
+The source identity needs `s3:ListBucket` and `s3:GetObject`.
+The destination uses the AWS default credential chain and needs `s3:GetObject` and `s3:PutObject` on the dev bucket's `source=psa/` and `source=doe/` prefixes.
+Do not add source-list permission to the ordinary AWS runtime role.
+Keep the source configuration and AWS destination profile separate.
+
+The CSV report has one row per source object and manifest, with source and destination URIs and a status.
+`incomplete` means no valid completion manifest exists, `invalid` means source validation failed, and `failed` means a destination write or verification failed.
+`skipped` rows show objects that were not attempted after an earlier failure.
+Review every non-`migrated` row, keep the original landings, and rerun after correcting the cause.
+The command exits nonzero when any run is not fully migrated.
+Start with the development bucket; do not use production for the rehearsal.
+
 ## Recovery and teardown
 
 - If a run fails before `manifest.json` is written, replay rejects it as incomplete. Keep it for

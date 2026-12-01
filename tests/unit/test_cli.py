@@ -10,6 +10,7 @@ from phcol.cli import main
 from phcol.core.errors import InvalidRequest
 from phcol.core.settings import Settings
 from phcol.doe import DATASET as DOE_DATASET
+from phcol.pipeline.migration import MigrationRecord
 
 
 def test_missing_database_setting_exits_2_naming_the_variable(
@@ -170,3 +171,49 @@ def test_doe_replay_cli_routes_without_creating_an_http_client(
     assert main(["replay", "--dataset", DOE_DATASET, "--run-uri", location]) == 0
     assert captured["location"] == location
     assert captured["storage"] is storage
+
+
+def test_migrate_landings_cli_writes_report_and_fails_for_unmigrated_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(
+        database_url=SecretStr("postgresql://test:test@127.0.0.1/test"), landing_root=tmp_path
+    )
+    source = object()
+    destination = object()
+    report = tmp_path / "migration.csv"
+    captured: dict[str, object] = {}
+
+    def filesystem_storage(root: Path) -> object:
+        captured["root"] = root
+        return source
+
+    def write_report(path: Path, rows: list[MigrationRecord]) -> None:
+        captured["report"] = path
+        captured["rows"] = rows
+
+    monkeypatch.setattr("phcol.cli.load_settings", lambda: settings)
+    monkeypatch.setattr("phcol.cli.FilesystemRawStorage", filesystem_storage)
+    monkeypatch.setattr("phcol.cli.S3RawStorage.from_aws_config", lambda **kwargs: destination)
+    monkeypatch.setattr("phcol.cli.discover_filesystem_runs", lambda root: ["file:///run"])
+    monkeypatch.setattr(
+        "phcol.cli.migrate_landing",
+        lambda *_args: [MigrationRecord("file:///run", "", "", "incomplete", "no manifest")],
+    )
+    monkeypatch.setattr("phcol.cli.write_migration_report", write_report)
+
+    result = main(
+        [
+            "migrate-landings",
+            "--target-bucket",
+            "phcol-raw-dev",
+            "--target-region",
+            "ap-southeast-1",
+            "--report",
+            str(report),
+        ]
+    )
+
+    assert result == 1
+    assert captured["root"] == tmp_path
+    assert captured["report"] == report

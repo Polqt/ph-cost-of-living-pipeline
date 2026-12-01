@@ -138,7 +138,6 @@ class S3RawStorage:
         read_timeout: float = 30,
         request_max_attempts: int = 3,
     ) -> S3RawStorage:
-        _validate_bucket_name(bucket)
         endpoint_parts = urlsplit(endpoint_url)
         if (
             endpoint_parts.scheme not in {"http", "https"}
@@ -173,7 +172,6 @@ class S3RawStorage:
         request_max_attempts: int = 3,
     ) -> S3RawStorage:
         """Use botocore's default credential chain for AWS IAM or local AWS profiles."""
-        _validate_bucket_name(bucket)
         return cls(
             _create_s3_client(
                 region=region,
@@ -313,6 +311,25 @@ class S3RawStorage:
 
     def object_uri(self, run_uri: str, name: str) -> str:
         return s3_uri(self.bucket, self._object_key(run_uri, name))
+
+    def list_run_uris(self) -> list[str]:
+        """List run prefixes with objects; requires s3:ListBucket on the source bucket."""
+        runs: set[str] = set()
+        try:
+            paginator = self.client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.bucket):
+                for item in page.get("Contents", []):
+                    key = item.get("Key")
+                    if isinstance(key, str):
+                        parts = key.split("/")
+                        run_index = next(
+                            (i for i, part in enumerate(parts) if part.startswith("run=")), None
+                        )
+                        if run_index is not None:
+                            runs.add(s3_uri(self.bucket, "/".join(parts[: run_index + 1])))
+        except (BotoCoreError, ClientError) as e:
+            raise StorageUnavailable(f"cannot list runs in S3 bucket {self.bucket}: {e}") from e
+        return sorted(runs)
 
     def _run_key(self, run_uri: str) -> str:
         try:

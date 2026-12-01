@@ -65,12 +65,49 @@ def test_s3_storage_creates_canonical_run_uri() -> None:
         UUID("123e4567-e89b-12d3-a456-426614174000"),
         datetime(2026, 9, 29, tzinfo=UTC),
     )
-
     assert uri == (
         "s3://phcol-raw/source=psa/dataset=psa_cpi_2018_newgeo/"
         "extract_date=2026-09-29/run=20260929T000000Z_"
         "123e4567-e89b-12d3-a456-426614174000"
     )
+
+
+def test_s3_storage_lists_canonical_run_prefixes_from_paginated_objects() -> None:
+    client = _client()
+    storage = S3RawStorage(client, bucket="phcol-raw")
+
+    with Stubber(client) as stubber:
+        stubber.add_response(
+            "list_objects_v2",
+            {
+                "IsTruncated": False,
+                "Name": "phcol-raw",
+                "Prefix": "",
+                "MaxKeys": 1000,
+                "KeyCount": 2,
+                "Contents": [
+                    {
+                        "Key": f"{_RUN_KEY}/manifest.json",
+                        "LastModified": datetime(2026, 9, 29, tzinfo=UTC),
+                        "ETag": '"manifest"',
+                        "Size": 10,
+                        "StorageClass": "STANDARD",
+                    },
+                    {
+                        "Key": f"{_RUN_KEY}/part-0001.json",
+                        "LastModified": datetime(2026, 9, 29, tzinfo=UTC),
+                        "ETag": '"payload"',
+                        "Size": 10,
+                        "StorageClass": "STANDARD",
+                    },
+                ],
+            },
+            {"Bucket": "phcol-raw"},
+        )
+
+        assert storage.list_run_uris() == [_RUN_URI]
+
+        stubber.assert_no_pending_responses()
 
 
 def test_s3_storage_can_write_the_reserved_completion_manifest() -> None:
