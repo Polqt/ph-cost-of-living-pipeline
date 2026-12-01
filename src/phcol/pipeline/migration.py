@@ -4,7 +4,7 @@ import csv
 import hashlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from phcol.core.errors import (
@@ -14,9 +14,13 @@ from phcol.core.errors import (
     StorageUnavailable,
 )
 from phcol.pipeline.landing import read_landed
-from phcol.pipeline.storage import MANIFEST, RawStorage, S3RawStorage, parse_s3_uri, s3_uri
+from phcol.pipeline.storage import MANIFEST, RawStorage, parse_s3_uri, s3_uri
 
 MigrationStatus = Literal["migrated", "incomplete", "invalid", "failed", "unknown", "skipped"]
+
+
+class S3Destination(RawStorage, Protocol):
+    bucket: str
 
 
 @dataclass(frozen=True)
@@ -40,7 +44,7 @@ def discover_filesystem_runs(root: Path) -> list[str]:
 def migrate_landing(
     source: RawStorage,
     source_root: Path | None,
-    destination: S3RawStorage,
+    destination: S3Destination,
     source_run_uri: str,
 ) -> list[MigrationRecord]:
     """Copy one verified landing to its matching S3 key, publishing the manifest last."""

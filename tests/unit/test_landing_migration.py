@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 import pytest
@@ -26,7 +27,7 @@ RUN_STARTED = datetime(2026, 9, 29, tzinfo=UTC)
 
 
 class MemoryS3Storage:
-    backend = "s3"
+    backend: Literal["s3"] = "s3"
 
     def __init__(self) -> None:
         self.bucket = "phcol-raw-dev"

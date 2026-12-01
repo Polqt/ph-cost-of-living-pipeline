@@ -77,9 +77,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="inventory the S3 source bucket configured in settings; requires s3:ListBucket",
     )
-    migration_cmd.add_argument(
-        "--report", type=Path, default=Path("data/landing-migration.csv")
-    )
+    migration_cmd.add_argument("--report", type=Path, default=Path("data/landing-migration.csv"))
     args = parser.parse_args(argv)
 
     configure_logging()
